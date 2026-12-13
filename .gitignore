@@ -1,0 +1,30 @@
+# dependensi & build
+node_modules/
+.next/
+out/
+desktop/node_modules/
+desktop/release/
+
+# data runtime aplikasi (riwayat unduhan & file)
+storage/
+
+# log & lingkungan
+*.log
+.env
+.env.*
+
+# sistem
+.DS_Store
+Thumbs.db
+
+# file khusus sandbox lokal
+upload/
+download/
+skills/
+scripts/
+tool-results/
+db/
+data/
+.zcode-site/
+AGENTS.md
+tsconfig.tsbuildinfo
