@@ -93,7 +93,7 @@ function sanitizeFilename(name: string): string {
   } catch {
     /* biarkan apa adanya */
   }
-  n = n.replace(/[\\:*?"<>|\r\n\t]/g, '_').replace(/\s+/g, ' ').trim();
+  n = n.replace(/[/\\:*?"<>|\r\n\t]/g, '_').replace(/\s+/g, ' ').trim();
   if (!n) n = 'unduhan';
   return n.slice(0, 150);
 }
