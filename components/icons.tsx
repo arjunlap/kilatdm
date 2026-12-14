@@ -131,11 +131,11 @@ export const IconAlert = (p: IconProps) =>
   base(p, <>
     <path d="M12 3 2.5 20h19L12 3z" /><path d="M12 10v4.5" /><path d="M12 17.4v.1" />
   </>);
-export const IconSpinner = (p: IconProps) =>
-  base(
-    p,
-    <path d="M12 3a9 9 0 1 0 9 9" />,
-  );
+export const IconSpinner = (p: IconProps) => (
+  <span className="icon-spin" style={{ display: 'inline-flex' }}>
+    {base(p, <path d="M12 3a9 9 0 1 0 9 9" />)}
+  </span>
+);
 
 export const CATEGORY_ICONS: Record<string, (p: IconProps) => React.ReactNode> = {
   video: IconFilm,

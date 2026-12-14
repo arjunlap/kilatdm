@@ -16,9 +16,10 @@ export async function PATCH(
     engine.action(id, body.action);
     return NextResponse.json({ ok: true });
   } catch (e) {
+    const msg = (e as Error).message || 'Aksi gagal';
     return NextResponse.json(
-      { error: (e as Error).message || 'Aksi gagal' },
-      { status: 400 }
+      { error: msg },
+      { status: msg.includes('tidak ditemukan') ? 404 : 400 }
     );
   }
 }
@@ -32,9 +33,10 @@ export async function DELETE(
     engine.action(id, 'remove');
     return NextResponse.json({ ok: true });
   } catch (e) {
+    const msg = (e as Error).message || 'Gagal menghapus';
     return NextResponse.json(
-      { error: (e as Error).message || 'Gagal menghapus' },
-      { status: 400 }
+      { error: msg },
+      { status: msg.includes('tidak ditemukan') ? 404 : 400 }
     );
   }
 }

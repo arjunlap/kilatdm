@@ -55,7 +55,16 @@ export default function TaskItem({ task, onAction }: Props) {
   return (
     <div
       className={`task ${expanded ? 'expanded' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-expanded={expanded}
       onClick={() => setExpanded((v) => !v)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setExpanded((v) => !v);
+        }
+      }}
     >
       <div
         className={`task-icon ${task.status === 'connecting' ? 'spin' : ''}`}
@@ -191,6 +200,7 @@ export default function TaskItem({ task, onAction }: Props) {
           <button
             className="act-btn"
             title="Jeda"
+            aria-label="Jeda unduhan"
             onClick={() => onAction(task.id, 'pause')}
           >
             <IconPause size={15} />
@@ -200,6 +210,7 @@ export default function TaskItem({ task, onAction }: Props) {
           <button
             className="act-btn success"
             title="Lanjutkan"
+            aria-label="Lanjutkan unduhan"
             onClick={() => onAction(task.id, 'resume')}
           >
             <IconPlay size={15} />
@@ -209,6 +220,7 @@ export default function TaskItem({ task, onAction }: Props) {
           <button
             className="act-btn success"
             title="Coba lagi"
+            aria-label="Coba unduh lagi"
             onClick={() => onAction(task.id, 'retry')}
           >
             <IconRetry size={15} />
@@ -218,6 +230,7 @@ export default function TaskItem({ task, onAction }: Props) {
           <a
             className="act-btn success"
             title="Simpan file"
+            aria-label="Simpan file ke komputer"
             href={`/api/files/${task.id}`}
             style={{ display: 'grid', placeItems: 'center' }}
           >
@@ -228,6 +241,7 @@ export default function TaskItem({ task, onAction }: Props) {
           <button
             className="act-btn danger hide-mobile"
             title="Batalkan"
+            aria-label="Batalkan unduhan"
             onClick={() => onAction(task.id, 'cancel')}
           >
             <IconX size={15} />
@@ -237,7 +251,18 @@ export default function TaskItem({ task, onAction }: Props) {
           <button
             className="act-btn danger"
             title="Hapus dari daftar"
-            onClick={() => onAction(task.id, 'remove')}
+            aria-label="Hapus dari daftar"
+            onClick={() => {
+              // aksi destruktif tanpa undo — wajib konfirmasi dulu
+              if (
+                window.confirm(
+                  `Hapus "${task.filename}" dari daftar?` +
+                    (task.fileExists ? ' File hasil unduhan tidak ikut terhapus.' : '')
+                )
+              ) {
+                onAction(task.id, 'remove');
+              }
+            }}
           >
             {task.status === 'failed' ? <IconAlert size={15} /> : <IconTrash size={15} />}
           </button>
