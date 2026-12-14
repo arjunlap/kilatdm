@@ -4,6 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { Agent, request as undiciRequest } from 'undici';
 import { categorizeFile, ensureExtension } from './categories';
+import { assertPublicUrl, assertPublicUrlSync } from './grabber';
 import type { PublicTask, Segment, Settings, TaskStatus, Totals } from './types';
 
 // Direktori data: KILAT_DATA_DIR (aplikasi desktop) atau cwd (mode web)
@@ -131,7 +132,7 @@ interface HttpResponse {
   body: Awaited<ReturnType<typeof undiciRequest>>['body'];
 }
 
-/** Wrapper undici dengan redirect manual (maks 5 hop). */
+/** Wrapper undici dengan redirect manual (maks 5 hop) + cek SSRF per hop. */
 async function httpRequest(
   url: string,
   opts: {
@@ -142,6 +143,8 @@ async function httpRequest(
 ): Promise<HttpResponse> {
   let current = url;
   for (let hop = 0; hop < 6; hop++) {
+    // URL publik bisa me-redirect ke host internal — tolak tiap hop
+    assertPublicUrlSync(current);
     const res = await undiciRequest(current, {
       method: opts.method ?? 'GET',
       headers: opts.headers,
@@ -445,6 +448,11 @@ export class DownloadEngine {
     if (!/^https?:\/\//i.test(clean)) {
       throw new Error('URL harus diawali http:// atau https://');
     }
+    if (clean.length > 2048) {
+      throw new Error('URL terlalu panjang (maks 2048 karakter)');
+    }
+    // SSRF: localhost/LAN/metadata cloud tidak boleh dijangkau engine
+    await assertPublicUrl(clean);
     let probe: ProbeResult;
     try {
       probe = await probeUrl(clean);
