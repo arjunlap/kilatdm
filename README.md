@@ -1,6 +1,6 @@
 # KilatDM — Download Manager Modern
 
-Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebih cepat dalam teknik akselerasi, lebih segar dalam tampilan**, dan berbasis web agar bisa dijalankan di mana saja — plus dibungkus Electron menjadi aplikasi **Windows (.exe)** secara otomatis lewat GitHub Actions.
+Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebih cepat dalam teknik akselerasi, lebih segar dalam tampilan**, dan berbasis web agar bisa dijalankan di mana saja — plus dibungkus Electron menjadi aplikasi desktop **Windows (.exe)**, **Linux (AppImage/.deb)**, dan **macOS (.dmg)** secara otomatis lewat GitHub Actions.
 
 ![teknologi](https://img.shields.io/badge/Next.js-16-black) ![react](https://img.shields.io/badge/React-19-blue) ![electron](https://img.shields.io/badge/Electron-33-purple)
 
@@ -57,20 +57,23 @@ npm run dev      # buka http://localhost:3000
 
 File hasil unduhan disimpan di `storage/downloads/`.
 
-## Mendapatkan versi .exe (Windows)
+## Mendapatkan versi desktop (Windows, Linux, macOS)
 
-1. Workflow **Build Windows EXE** (`.github/workflows/build-exe.yml`) berjalan otomatis di setiap push ke `main`:
+1. Workflow **Build Desktop** (`.github/workflows/build-desktop.yml`) berjalan otomatis di setiap push ke `main` — tiga job paralel (Windows, Ubuntu, macOS) yang masing-masing:
    - membangun Next.js (standalone),
+   - membuat aset ikon aplikasi (`icon.ico`, `icon.icns`, `icons/*.png`) lewat `desktop/assets/generate_icons.py`,
    - membungkusnya dengan Electron + electron-builder,
-   - menghasilkan `KilatDM-Setup-1.0.0-x64.exe`.
-2. Hasil .exe tersedia di tab **Actions → artifact**, atau di tab **Releases** bila Anda membuat tag:
+   - menghasilkan `KilatDM-Setup-1.0.0-x64.exe` + `.zip` (Windows), `KilatDM-1.0.0-x64.AppImage` + `.deb` (Linux), dan `KilatDM-1.0.0-x64.dmg` + `-arm64.dmg` (macOS).
+2. Semua paket digabung otomatis di tab **Releases**; hasil per-platform juga tersedia di tab **Actions → artifact**, atau di Release bila Anda membuat tag:
 
 ```bash
 git tag v1.0.0
-git push origin v1.0.0   # workflow otomatis melampirkan .exe ke Release ini
+git push origin v1.0.0   # workflow otomatis melampirkan semua paket ke Release ini
 ```
 
-> Praktik yang benar: file `.exe` **tidak di-commit** ke repo (bisa puluhan MB dan membuat kloning lambat). Ia selalu dibangun dari source lewat CI dan dilampirkan ke Releases/artifact.
+> Praktik yang benar: paket hasil build (`.exe`, `.AppImage`, `.deb`, `.dmg`) **tidak di-commit** ke repo (bisa puluhan MB dan membuat kloning lambat). Semuanya selalu dibangun dari source lewat CI dan dilampirkan ke Releases/artifact.
+
+> Ikon aplikasi juga tidak di-commit: `desktop/assets/generate_icons.py` menggambarnya secara deterministik (Pillow) — di CI otomatis; untuk build lokal jalankan sekali: `pip install pillow && python desktop/assets/generate_icons.py`, lalu di folder `desktop/` gunakan `npm run dist:win`, `dist:linux`, atau `dist:mac`.
 
 ## Struktur proyek
 
@@ -88,6 +91,7 @@ git push origin v1.0.0   # workflow otomatis melampirkan .exe ke Release ini
 │   ├── format.ts           # formatter bytes/kecepatan/ETA
 │   └── types.ts
 ├── desktop/                # shell Electron (main.js + electron-builder.yml)
+│   └── assets/             # generator ikon → icon.ico / icon.icns / icons/*.png
 └── storage/                # riwayat + file terunduh (tidak di-commit)
 ```
 
