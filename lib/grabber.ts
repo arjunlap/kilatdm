@@ -108,7 +108,7 @@ function cleanName(raw: string): string {
     // Buang tautan (https://t.co/..., s.id/..., dst.) agar nama file rapi
     .replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ')
     .replace(/\b[a-z0-9-]+\.(?:t\.co|co|com|net|org|id|gg|ly|be|to)\/\S*/gi, ' ')
-    .replace(/[\/\\:*?"<>|\r\n\t]+/g, ' ')
+    .replace(/[/\\:*?"<>|\r\n\t]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/[.!,\-:;]+\s*$/, '')
@@ -245,7 +245,7 @@ function tweetToken(id: string): string {
 /** Ambil varian MP4 dari manifest .vmap Twitter (URL di dalam tag di-encode). */
 function parseVmap(xml: string): Array<{ url: string; contentType: string; bitrate?: number }> {
   const out: Array<{ url: string; contentType: string; bitrate?: number }> = [];
-  for (const m of xml.matchAll(/<tw:videoVariant\b([^>]*?)\/>/g)) {
+  for (const m of xml.matchAll(/<tw:videoVariant\b([^>]*?)\/?>/g)) {
     const a = m[1];
     let url = /url="([^"]+)"/.exec(a)?.[1] ?? '';
     if (!url) continue;
