@@ -15,10 +15,10 @@ const DOWNLOADS_DIR = path.join(
 
 /**
  * Parsing header Range (satu rentang saja).
- * - `{start,end}`   → rentang yang diminta
+ * - `{start,end}`  → rentang yang diminta
  * - 'unsatisfiable' → rentang di luar ukuran file → 416
- * - 'ignored'       → bentuk tak didukung (multi-range, unit lain) → 200 penuh
- * - null            → tidak ada header Range
+ * - 'ignored'      → bentuk tak didukung (multi-range, unit lain) → 200 penuh
+ * - null           → tidak ada header Range
  */
 function parseRange(
   header: string | null,
