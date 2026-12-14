@@ -1,10 +1,13 @@
 // Video grabber: deteksi otomatis media dari sebuah URL halaman.
 // Sumber didukung:
 //  1. YouTube (youtube.com / youtu.be / shorts / music) via @distube/ytdl-core
-//  2. X/Twitter (syndication CDN) dan TikTok (API mobile tanpa tanda tangan)
-//  3. Halaman HTML umum: og:video, twitter:player:stream, tag <video>/<audio>/<source>,
+//  2. X/Twitter (x.com / twitter.com/status/...) via syndication CDN + manifest
+//     .vmap video.twimg.com, dengan cadangan API fxtwitter — tanpa kredensial
+//  3. TikTok (tiktok.com/@user/video/..., vm/vt.tiktok.com) via API mobile
+//     aweme/v1/feed tanpa tanda tangan
+//  4. Halaman HTML umum: og:video, twitter:player:stream, tag <video>/<audio>/<source>,
 //     JSON-LD VideoObject contentUrl, dan pemindaian tautan .mp4/.webm/.m4a/.mp3 dst.
-//  4. URL file media langsung (tidak perlu mengunduh halaman).
+//  5. URL file media langsung (tidak perlu mengunduh halaman).
 
 import { Ytdl, type VideoFormat } from '@distube/ytdl-core';
 
@@ -227,12 +230,96 @@ interface TwVariant {
   bitrate?: number;
 }
 
+/** Token syndication — algoritma yang sama dengan react-tweet (tanpa kredensial). */
+function tweetToken(id: string): string {
+  return ((Number(id) / 1e15) * Math.PI)
+    .toString(36)
+    .replace(/(0+|\.)/g, '');
+}
+
+/** Ambil varian MP4 dari manifest .vmap Twitter (URL di dalam tag di-encode). */
+function parseVmap(xml: string): Array<{ url: string; contentType: string; bitrate?: number }> {
+  const out: Array<{ url: string; contentType: string; bitrate?: number }> = [];
+  for (const m of xml.matchAll(/<tw:videoVariant\b([^>]*?)\/?>/g)) {
+    const a = m[1];
+    let url = /url="([^"]+)"/.exec(a)?.[1] ?? '';
+    if (!url) continue;
+    try {
+      url = decodeURIComponent(url);
+    } catch {
+      /* pakai apa adanya */
+    }
+    const contentType = /content_type="([^"]+)"/.exec(a)?.[1] ?? '';
+    const bitrate = Number(/bit_rate="(\d+)"/.exec(a)?.[1] ?? 0) || undefined;
+    out.push({ url, contentType, bitrate });
+  }
+  // Cadangan: MediaFile CDATA (umumnya varian resolusi tertinggi)
+  if (out.length === 0) {
+    for (const m of xml.matchAll(/CDATA\[\s*(https:\/\/video\.twimg\.com\/[^\]]+\.mp4[^\]]*)\s*\]\]/i)) {
+      out.push({ url: m[1].trim(), contentType: 'video/mp4' });
+    }
+  }
+  return out;
+}
+
+/** Cadangan: API fxtwitter publik (tanpa kredensial). Kosong bila gagal. */
+async function fetchViaFxTwitter(id: string): Promise<GrabOption[]> {
+  try {
+    const res = await fetch(`https://api.fxtwitter.com/status/${id}`, {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return [];
+    const j = await res.json();
+    const t = j?.tweet;
+    if (!t) return [];
+    const out: GrabOption[] = [];
+    const text = cleanName(String(t.text ?? '').split('\n')[0].slice(0, 70)) || `tweet-${id}`;
+    const vids: Array<{ url?: string; size?: number }> = t.media?.videos ?? [];
+    for (const v of vids) {
+      if (!v.url || !/\.mp4/i.test(v.url)) continue;
+      out.push({
+        url: v.url,
+        filename: `${text}.mp4`,
+        label: `MP4 · video+audio${v.size ? ` · ${formatSize(v.size)}` : ''}`,
+        ext: 'mp4',
+        mime: 'video/mp4',
+        kind: 'video+audio',
+        sizeBytes: v.size,
+      });
+    }
+    const imgs: Array<{ url?: string }> = t.media?.photos ?? [];
+    imgs.forEach((p, i) => {
+      if (!p.url) return;
+      out.push({
+        url: p.url,
+        filename: imgs.length > 1 ? `${text}-${i + 1}.jpg` : `${text}.jpg`,
+        label: `JPG · foto ${imgs.length > 1 ? i + 1 : ''}`.trim(),
+        ext: 'jpg',
+        mime: 'image/jpeg',
+        kind: 'file',
+      });
+    });
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 async function grabTwitter(pageUrl: string): Promise<GrabResult> {
   const id = /\/status(?:es)?\/(\d+)/.exec(new URL(pageUrl).pathname)?.[1];
   if (!id) throw new Error('Tidak menemukan ID status di URL X/Twitter.');
 
-  const api = `https://cdn.syndication.twimg.com/tweet-result?id=${id}&token=a&lang=id`;
-  let j;
+  const api =
+    `https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=id` +
+    `&token=${tweetToken(id)}`;
+  let je: {
+    user?: { name?: string };
+    text?: string;
+    video?: { variants?: TwVariant[] };
+    photos?: Array<{ url?: string }>;
+    card?: { binding_values?: Record<string, { string_value?: string }> };
+  };
   try {
     const res = await fetch(api, {
       headers: { 'User-Agent': UA },
@@ -242,30 +329,63 @@ async function grabTwitter(pageUrl: string): Promise<GrabResult> {
       throw new Error('Tweet tidak ditemukan, dihapus, atau akunnya privat.');
     }
     if (!res.ok) throw new Error(`Layanan syndication X merespons ${res.status}`);
-    j = await res.json();
+    je = await res.json();
   } catch (e) {
     throw new Error('Gagal membaca tweet: ' + String((e as Error).message).slice(0, 140));
   }
 
-  const author = String(j.user?.name ?? '').trim();
-  const firstLine = String(j.text ?? '').split('\n')[0].slice(0, 70);
+  const author = String(je.user?.name ?? '').trim();
+  const firstLine = String(je.text ?? '').split('\n')[0].slice(0, 70);
   const text = cleanName(firstLine) || `tweet-${id}`;
   const notes: string[] = [];
   const items: GrabOption[] = [];
 
-  // Varian video MP4 (HLS .m3u8 dilewati — engine mengunduh MP4 langsung)
-  const variants: TwVariant[] = j.video?.variants ?? [];
-  if (variants.some((v) => /mpegURL/i.test(v.type ?? ''))) {
+  // Varian video MP4 — sumber A: video.variants (bila X mengembalikannya)
+  const sources: Array<{ url: string; bitrate?: number }> = [];
+  let sawHls = (je.video?.variants ?? []).some((v) => /mpegURL/i.test(v.type ?? ''));
+  for (const v of je.video?.variants ?? []) {
+    if (!v.src || !/mp4/i.test(v.type ?? '')) continue;
+    sources.push({ url: v.src, bitrate: v.bitrate });
+  }
+
+  // Sumber B: manifest .vmap dari kartu tweet (jalur utama syndication saat ini)
+  if (sources.length === 0) {
+    const bv = je.card?.binding_values ?? {};
+    const vmapUrl =
+      bv.player_stream_url?.string_value ??
+      bv.cover_player_stream_url?.string_value ??
+      '';
+    if (vmapUrl && /\.vmap/i.test(vmapUrl)) {
+      try {
+        const res = await fetch(vmapUrl, {
+          headers: { 'User-Agent': UA },
+          signal: AbortSignal.timeout(15000),
+        });
+        if (res.ok) {
+          const xml = await res.text();
+          if (/mpegURL/i.test(xml)) sawHls = true;
+          for (const v of parseVmap(xml)) {
+            if (!/mp4/i.test(v.contentType) && !/\.mp4($|\?)/i.test(v.url)) continue;
+            sources.push({ url: v.url, bitrate: v.bitrate });
+          }
+        }
+      } catch {
+        /* lanjut ke cadangan */
+      }
+    }
+  }
+
+  if (sawHls) {
     notes.push('Versi streaming HLS (.m3u8) dilewati; hanya MP4 langsung yang ditawarkan.');
   }
-  for (const v of variants) {
-    if (!v.src || !/mp4/i.test(v.type ?? '')) continue;
-    const dim = /\/(\d+)x(\d+)\//.exec(v.src);
+
+  for (const s of sources) {
+    const dim = /\/vid\/(\d+)x(\d+)\//.exec(s.url) ?? /\/(\d+)x(\d+)\//.exec(s.url);
     const h = dim ? Number(dim[2]) : 0;
     items.push({
-      url: v.src,
+      url: s.url,
       filename: `${text}.mp4`,
-      label: `MP4 · ${h ? h + 'p' : 'video'}${v.bitrate ? ` · ${Math.round(v.bitrate / 1000)} kbps` : ''}`,
+      label: `MP4 · ${h ? h + 'p' : 'video'}${s.bitrate ? ` · ${Math.round(s.bitrate / 1000)} kbps` : ''}`,
       ext: 'mp4',
       mime: 'video/mp4',
       kind: 'video+audio',
@@ -279,7 +399,7 @@ async function grabTwitter(pageUrl: string): Promise<GrabResult> {
   });
 
   // Foto (bila tweet hanya gambar, atau menyertakan gambar)
-  const photos: Array<{ url?: string }> = j.photos ?? [];
+  const photos: Array<{ url?: string }> = je.photos ?? [];
   photos.forEach((p, i) => {
     if (!p.url) return;
     items.push({
@@ -291,6 +411,12 @@ async function grabTwitter(pageUrl: string): Promise<GrabResult> {
       kind: 'file',
     });
   });
+
+  // Cadangan C: API fxtwitter (bila syndication tidak memberi media apa pun)
+  if (items.length === 0) {
+    const fx = await fetchViaFxTwitter(id);
+    items.push(...fx);
+  }
 
   if (items.length === 0) {
     throw new Error('Tweet ini tidak memiliki video atau foto yang bisa diunduh.');
@@ -311,6 +437,134 @@ async function grabTwitter(pageUrl: string): Promise<GrabResult> {
 
 const TT_API_UA =
   'TikTok 30.9.4 rv:300904 (Mobile; Android 9; ASUS_Z01QD)';
+
+interface TikTokAweme {
+  desc?: string;
+  author?: { nickname?: string; unique_id?: string };
+  video?: {
+    play_addr?: { url_list?: string[]; data_size?: number };
+    download_addr?: { url_list?: string[]; data_size?: number };
+  };
+  music?: { play_url?: { url_list?: string[] } };
+  image_post_info?: {
+    images?: Array<{ display_image?: { url_list?: string[] } }>;
+  };
+}
+
+const TT_API_HOSTS = [
+  'api16-normal-c-useast1a.tiktokv.com',
+  'api22-normal-c-useast2a.tiktokv.com',
+  'api19-normal-c-useast1a.tiktokv.com',
+];
+
+/** API mobile aweme: coba beberapa host secara bergantian (masing-masing punya kuota IP). */
+async function fetchTikTokAweme(id: string): Promise<TikTokAweme | undefined> {
+  let lastErr = '';
+  for (const host of TT_API_HOSTS) {
+    try {
+      const api =
+        `https://${host}/aweme/v1/feed/` +
+        `?aweme_id=${id}` +
+        '&iid=7318518857994389254&device_id=7318517321748022790' +
+        '&channel=googleplay&app_name=musical_ly&version_code=300904' +
+        '&device_platform=android&device_type=ASUS_Z01QD&os_version=9';
+      const res = await fetch(api, {
+        headers: { 'User-Agent': TT_API_UA },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) {
+        lastErr = `${host} → ${res.status}`;
+        continue;
+      }
+      const j = (await res.json()) as {
+        aweme_list?: Array<TikTokAweme>;
+        aweme_detail?: TikTokAweme;
+      };
+      const aw = j.aweme_list?.[0] ?? j.aweme_detail;
+      if (aw?.video || aw?.image_post_info) return aw;
+      lastErr = `${host} → respons kosong`;
+    } catch (e) {
+      lastErr = `${host} → ${String((e as Error).message).slice(0, 80)}`;
+    }
+  }
+  throw new Error(lastErr || 'Semua host API TikTok gagal.');
+}
+
+/** Cadangan: API tikwm.com publik (tanpa kredensial). Null bila gagal. */
+async function fetchTikTokViaTikwm(pageUrl: string): Promise<{
+  desc: string;
+  author: string;
+  items: GrabOption[];
+} | null> {
+  try {
+    const res = await fetch(
+      `https://www.tikwm.com/api/?url=${encodeURIComponent(pageUrl)}&hd=1`,
+      {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(25000),
+      }
+    );
+    if (!res.ok) return null;
+    const j = (await res.json()) as {
+      code?: number;
+      msg?: string;
+      data?: {
+        title?: string;
+        author?: { nickname?: string; unique_id?: string };
+        play?: string;
+        wmplay?: string;
+        size?: number;
+        hdplay?: string;
+        hd_size?: number;
+        music?: string;
+        images?: Array<{ url?: string } | string>;
+      };
+    };
+    if (j.code !== 0 || !j.data) return null;
+    const d = j.data;
+    const desc = cleanName(String(d.title ?? '')) || 'tiktok';
+    const author = String(d.author?.nickname ?? d.author?.unique_id ?? '').trim();
+    const items: GrabOption[] = [];
+    const play = d.hdplay || d.play;
+    if (play) {
+      const size = d.hd_size || d.size;
+      items.push({
+        url: play.startsWith('http') ? play : `https://www.tikwm.com${play}`,
+        filename: `${desc}.mp4`,
+        label: `MP4 · video+audio${size ? ` · ${formatSize(size)}` : ''}`,
+        ext: 'mp4',
+        mime: 'video/mp4',
+        kind: 'video+audio',
+        sizeBytes: size,
+      });
+    }
+    const imgs = d.images ?? [];
+    imgs.forEach((im, i) => {
+      const u = typeof im === 'string' ? im : im.url;
+      if (!u) return;
+      items.push({
+        url: u.startsWith('http') ? u : `https://www.tikwm.com${u}`,
+        filename: `${desc}-${i + 1}.jpg`,
+        label: `JPG · foto ${imgs.length > 1 ? i + 1 : ''}`.trim(),
+        ext: 'jpg',
+        mime: 'image/jpeg',
+        kind: 'file',
+      });
+    });
+    if (d.music) {
+      items.push({
+        url: d.music.startsWith('http') ? d.music : `https://www.tikwm.com${d.music}`,
+        filename: `${desc} (musik).mp3`,
+        label: 'Audio · musik latar',
+        ext: 'mp3',
+        kind: 'audio',
+      });
+    }
+    return items.length > 0 ? { desc, author, items } : null;
+  } catch {
+    return null;
+  }
+}
 
 async function grabTikTok(pageUrl: string): Promise<GrabResult> {
   // Selesaikan tautan pendek vm.tiktok.com / tiktok.com/t/...
@@ -333,102 +587,86 @@ async function grabTikTok(pageUrl: string): Promise<GrabResult> {
     /[?&]item_id=(\d+)/.exec(url)?.[1];
   if (!id) throw new Error('Tidak menemukan ID video TikTok di URL tersebut.');
 
-  const api =
-    'https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/feed/' +
-    `?aweme_id=${id}` +
-    '&iid=7318518857994389254&device_id=7318517321748022790' +
-    '&channel=googleplay&app_name=musical_ly&version_code=300904' +
-    '&device_platform=android&device_type=ASUS_Z01QD&os_version=9';
-
-  let aw;
+  // Jalur utama: API mobile (rotasi host); Cadangan: tikwm.
+  let aw: TikTokAweme | undefined;
+  let awemeErr = '';
   try {
-    const res = await fetch(api, {
-      headers: { 'User-Agent': TT_API_UA },
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!res.ok) throw new Error(`API TikTok merespons ${res.status}`);
-    const j = (await res.json()) as {
-      aweme_list?: Array<Record<string, unknown>>;
-      aweme_detail?: Record<string, unknown>;
-    };
-    aw = (j.aweme_list?.[0] ?? j.aweme_detail) as
-      | {
-          desc?: string;
-          author?: { nickname?: string; unique_id?: string };
-          video?: {
-            play_addr?: { url_list?: string[]; data_size?: number };
-            download_addr?: { url_list?: string[]; data_size?: number };
-          };
-          music?: { play_url?: { url_list?: string[] } };
-          image_post_info?: {
-            images?: Array<{ display_image?: { url_list?: string[] } }>;
-          };
-        }
-      | undefined;
+    aw = await fetchTikTokAweme(id);
   } catch (e) {
-    throw new Error(
-      'Gagal membaca video TikTok: ' + String((e as Error).message).slice(0, 120)
-    );
+    awemeErr = String((e as Error).message);
   }
 
-  if (!aw?.video && !aw?.image_post_info) {
-    throw new Error(
-      'Video TikTok tidak dapat dibaca (mungkin dihapus, privat, atau kawasan terbatas).'
-    );
-  }
+  let desc = '';
+  let author = '';
+  let items: GrabOption[] = [];
 
-  const desc =
-    cleanName(String(aw?.desc ?? '')) || `tiktok-${id}`;
-  const items: GrabOption[] = [];
+  if (aw) {
+    desc = cleanName(String(aw?.desc ?? '')) || `tiktok-${id}`;
+    items = [];
 
-  // play_addr adalah tautan MP4 stabil (200 + Range dengan UA apa pun).
-  // download_addr dari API ini sering mengembalikan 403/503 — tidak ditawarkan.
-  const pa = aw?.video?.play_addr?.url_list?.[0];
-  if (pa) {
-    const size = aw?.video?.play_addr?.data_size;
-    items.push({
-      url: pa,
-      filename: `${desc}.mp4`,
-      label: `MP4 · video+audio${size ? ` · ${formatSize(size)}` : ''}`,
-      ext: 'mp4',
-      mime: 'video/mp4',
-      kind: 'video+audio',
-      sizeBytes: size,
+    // play_addr adalah tautan MP4 stabil (200 + Range dengan UA apa pun).
+    // download_addr dari API ini sering mengembalikan 403/503 — tidak ditawarkan.
+    const pa = aw?.video?.play_addr?.url_list?.[0];
+    if (pa) {
+      const size = aw?.video?.play_addr?.data_size;
+      items.push({
+        url: pa,
+        filename: `${desc}.mp4`,
+        label: `MP4 · video+audio${size ? ` · ${formatSize(size)}` : ''}`,
+        ext: 'mp4',
+        mime: 'video/mp4',
+        kind: 'video+audio',
+        sizeBytes: size,
+      });
+    }
+
+    // Postingan foto
+    const imgs = aw?.image_post_info?.images ?? [];
+    imgs.forEach((im, i) => {
+      const u = im.display_image?.url_list?.[0];
+      if (!u) return;
+      items.push({
+        url: u,
+        filename: `${desc}-${i + 1}.jpg`,
+        label: `JPG · foto ${imgs.length > 1 ? i + 1 : ''}`.trim(),
+        ext: 'jpg',
+        mime: 'image/jpeg',
+        kind: 'file',
+      });
     });
-  }
 
-  // Postingan foto
-  const imgs = aw?.image_post_info?.images ?? [];
-  imgs.forEach((im, i) => {
-    const u = im.display_image?.url_list?.[0];
-    if (!u) return;
-    items.push({
-      url: u,
-      filename: `${desc}-${i + 1}.jpg`,
-      label: `JPG · foto ${imgs.length > 1 ? i + 1 : ''}`.trim(),
-      ext: 'jpg',
-      mime: 'image/jpeg',
-      kind: 'file',
-    });
-  });
-
-  // Musik latar
-  const mu = aw?.music?.play_url?.url_list?.[0];
-  if (mu) {
-    items.push({
-      url: mu,
-      filename: `${desc} (musik).mp3`,
-      label: 'Audio · musik latar',
-      ext: 'mp3',
-      kind: 'audio',
-    });
+    // Musik latar
+    const mu = aw?.music?.play_url?.url_list?.[0];
+    if (mu) {
+      items.push({
+        url: mu,
+        filename: `${desc} (musik).mp3`,
+        label: 'Audio · musik latar',
+        ext: 'mp3',
+        kind: 'audio',
+      });
+    }
+    author = String(aw?.author?.nickname ?? aw?.author?.unique_id ?? '').trim();
+  } else {
+    const viaTikwm = await fetchTikTokViaTikwm(url || pageUrl);
+    if (!viaTikwm) {
+      throw new Error(
+        'Gagal membaca video TikTok: ' +
+          (awemeErr.includes('429') || /429/.test(awemeErr)
+            ? 'API TikTok membatasi permintaan dari IP ini (429). Coba lagi satu-dua menit lagi.'
+            : awemeErr || 'semua sumber gagal.') +
+          ' Video mungkin juga sudah dihapus atau privat.'
+      );
+    }
+    desc = viaTikwm.desc;
+    author = viaTikwm.author;
+    items = viaTikwm.items;
   }
 
   if (items.length === 0) {
     throw new Error('Tidak ada media yang bisa diunduh dari TikTok ini.');
   }
 
-  const author = String(aw?.author?.nickname ?? aw?.author?.unique_id ?? '').trim();
   return {
     source: 'tiktok',
     title: author ? `${author} — ${desc}` : desc,
