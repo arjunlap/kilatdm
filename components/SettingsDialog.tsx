@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Settings } from '@/lib/types';
 import { IconSpinner, IconX } from './icons';
 
@@ -22,9 +22,21 @@ export default function SettingsDialog({ settings, onSaved, onClose }: Props) {
   const [conc, setConc] = useState(settings.maxConcurrentDownloads);
   const [limit, setLimit] = useState(settings.speedLimitKBps);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  // Escape menutup dialog (keyboard-friendly)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   async function save() {
+    if (busy) return;
     setBusy(true);
+    setError('');
     try {
       const res = await fetch('/api/settings', {
         method: 'PUT',
@@ -38,17 +50,33 @@ export default function SettingsDialog({ settings, onSaved, onClose }: Props) {
       if (res.ok) {
         onSaved('Pengaturan tersimpan');
         onClose();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? 'Gagal menyimpan pengaturan');
       }
+    } catch {
+      setError('Tidak dapat menghubungi server');
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="overlay"
+      onClick={() => {
+        if (!busy) onClose(); // jangan tutup saat penyimpanan berjalan
+      }}
+    >
+      <div
+        className="dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dlg-settings-title"
+      >
         <div className="dialog-head">
-          <div className="dialog-title">Pengaturan</div>
+          <div className="dialog-title" id="dlg-settings-title">Pengaturan</div>
           <button className="dialog-close" onClick={onClose} aria-label="Tutup">
             <IconX size={16} />
           </button>
@@ -122,6 +150,12 @@ export default function SettingsDialog({ settings, onSaved, onClose }: Props) {
             <span className="hint">KB/s — isi 0 untuk tanpa batas</span>
           </div>
         </div>
+
+        {error && (
+          <div className="field">
+            <span className="hint warn">{error}</span>
+          </div>
+        )}
 
         <div className="dialog-foot">
           <button className="btn-ghost" onClick={onClose}>

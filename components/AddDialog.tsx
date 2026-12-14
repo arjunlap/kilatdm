@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { categorizeFile, categoryColor, categoryLabel } from '@/lib/categories';
 import { formatBytes, isProbablyUrl } from '@/lib/format';
 import type { GrabOption, GrabResult } from '@/lib/grabber';
@@ -44,6 +44,15 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
   const [grabbed, setGrabbed] = useState<GrabResult | null>(null);
   const [error, setError] = useState('');
 
+  // Escape menutup dialog (keyboard-friendly)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const preview = useMemo(() => {
     const raw = url.trim();
     let filename = '';
@@ -65,6 +74,7 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
   }
 
   async function submit(targetUrl: string, filename?: string) {
+    if (busy || grabbing) return; // cegah submit ganda (Enter/klik beruntun)
     setError('');
     if (!isProbablyUrl(targetUrl)) {
       setError('URL tidak valid. Harus diawali http:// atau https://');
@@ -92,6 +102,7 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
   }
 
   async function detect(targetUrl: string) {
+    if (busy || grabbing) return;
     setError('');
     clearGrab();
     if (!isProbablyUrl(targetUrl)) {
@@ -123,6 +134,7 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
   }
 
   async function submitDemo(sizeMB: number, name: string) {
+    if (busy || grabbing) return;
     setBusy(true);
     setError('');
     try {
@@ -132,12 +144,14 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
         body: JSON.stringify({ sizeMB, name }),
       });
       if (!res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         setError(data.error ?? 'Gagal membuat demo');
         return;
       }
       onAdded('Unduhan demo dibuat');
       onClose();
+    } catch {
+      setError('Tidak dapat menghubungi server');
     } finally {
       setBusy(false);
     }
@@ -154,10 +168,22 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="overlay"
+      onClick={() => {
+        // jangan tutup saat request berjalan: hasil/error bisa hilang begitu saja
+        if (!busy && !grabbing) onClose();
+      }}
+    >
+      <div
+        className="dialog"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dlg-add-title"
+      >
         <div className="dialog-head">
-          <div className="dialog-title">Unduhan Baru</div>
+          <div className="dialog-title" id="dlg-add-title">Unduhan Baru</div>
           <button className="dialog-close" onClick={onClose} aria-label="Tutup">
             <IconX size={16} />
           </button>
@@ -179,7 +205,7 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
                 }}
                 onPaste={onPaste}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void submit(url);
+                  if (e.key === 'Enter' && !busy && !grabbing) void submit(url);
                 }}
               />
             </div>
@@ -280,7 +306,7 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
           </span>
         </div>
 
-        <div className="dialog-divider">uji tampilan tanpa internet</div>
+        <div className="dialog-divider">Uji tampilan tanpa internet</div>
 
         <div className="field">
           <label>Unduhan simulasi (demo)</label>
@@ -298,7 +324,7 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
           </div>
           <span className="hint">
             Demo memperlihatkan animasi multi-segmen tanpa benar-benar mengunduh
-            (ukuran hingga {formatBytes(4096 * 1024 * 1024)}).
+            (ukuran hingga {formatBytes(512 * 1024 * 1024)}).
           </span>
         </div>
       </div>

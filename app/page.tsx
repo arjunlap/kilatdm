@@ -72,7 +72,8 @@ export default function Home() {
     const pull = async () => {
       try {
         const res = await fetch('/api/tasks', { cache: 'no-store' });
-        if (res.ok && alive) setPayload(await res.json());
+        const data = await res.json();
+        if (res.ok && alive) setPayload(data);
       } catch {
         /* server belum siap; coba lagi */
       }
@@ -289,11 +290,13 @@ export default function Home() {
       <main className="main">
         <header className="topbar">
           <button
-            className="foot-btn"
-            style={{ display: 'none' }}
+            className="foot-btn menu-toggle"
             onClick={() => setSidebarOpen((v) => !v)}
-            aria-label="Menu"
-          />
+            aria-label={sidebarOpen ? 'Tutup menu' : 'Buka menu'}
+            aria-expanded={sidebarOpen}
+          >
+            <IconLayers size={16} />
+          </button>
           <div className="search">
             <IconSearch size={15} />
             <input
