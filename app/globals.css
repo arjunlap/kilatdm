@@ -1080,3 +1080,35 @@ select {
   text-overflow: ellipsis;
   margin-top: 2px;
 }
+
+/* ============ Umpan balik state & responsif ============ */
+
+/* tombol dalam keadaan disabled harus terlihat jelas berbeda */
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.chip-btn:disabled,
+.btn-ghost:disabled,
+.act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+  transform: none;
+  box-shadow: none;
+}
+
+/* indikator loading (IconSpinner) benar-benar berputar */
+.icon-spin {
+  animation: spin 0.8s linear infinite;
+  transform-origin: center;
+}
+
+/* tombol hamburger: hanya tampil saat sidebar jadi off-canvas (≤860px) */
+.menu-toggle {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .menu-toggle {
+    display: grid;
+  }
+}
