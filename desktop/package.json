@@ -5,8 +5,12 @@
   "description": "Shell desktop KilatDM (membungkus server Next.js + antarmuka web)",
   "main": "main.js",
   "scripts": {
+    "icons": "python assets/generate_icons.py",
     "start": "electron .",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux",
+    "dist:mac": "electron-builder --mac"
   },
   "devDependencies": {
     "electron": "^33.2.0",

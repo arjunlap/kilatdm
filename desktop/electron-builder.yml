@@ -2,6 +2,12 @@ appId: com.kilat.dm
 productName: KilatDM
 directories:
   output: release
+  # Folder aset build. Ikon dibuat oleh assets/generate_icons.py (Pillow):
+  #   Windows -> assets/icon.ico
+  #   macOS   -> assets/icon.icns
+  #   Linux   -> assets/icons/512x512.png dst.
+  # electron-builder otomatis membaca ketiganya dari buildResources ini.
+  buildResources: assets
 files:
   - main.js
   - package.json

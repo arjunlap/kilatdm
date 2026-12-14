@@ -1,0 +1,4 @@
+# Hasil generate_icons.py -- dibuat saat build (CI/lokal), tidak di-commit
+icon.ico
+icon.icns
+icons/
