@@ -10,6 +10,7 @@
 //  5. URL file media langsung (tidak perlu mengunduh halaman).
 
 import { Ytdl, type VideoFormat } from '@distube/ytdl-core';
+import { lookup } from 'node:dns/promises';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
@@ -107,7 +108,7 @@ function cleanName(raw: string): string {
     // Buang tautan (https://t.co/..., s.id/..., dst.) agar nama file rapi
     .replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ')
     .replace(/\b[a-z0-9-]+\.(?:t\.co|co|com|net|org|id|gg|ly|be|to)\/\S*/gi, ' ')
-    .replace(/[/\\:*?"<>|\r\n\t]+/g, ' ')
+    .replace(/[\/\\:*?"<>|\r\n\t]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/[.!,\-:;]+\s*$/, '')
@@ -244,7 +245,7 @@ function tweetToken(id: string): string {
 /** Ambil varian MP4 dari manifest .vmap Twitter (URL di dalam tag di-encode). */
 function parseVmap(xml: string): Array<{ url: string; contentType: string; bitrate?: number }> {
   const out: Array<{ url: string; contentType: string; bitrate?: number }> = [];
-  for (const m of xml.matchAll(/<tw:videoVariant\b([^>]*?)\/?>/g)) {
+  for (const m of xml.matchAll(/<tw:videoVariant\b([^>]*?)\/>/g)) {
     const a = m[1];
     let url = /url="([^"]+)"/.exec(a)?.[1] ?? '';
     if (!url) continue;
@@ -598,7 +599,10 @@ async function grabTikTok(pageUrl: string): Promise<GrabResult> {
         redirect: 'follow',
         signal: AbortSignal.timeout(15000),
       });
-      if (r.url) url = r.url;
+      if (r.url) {
+        assertPublicUrlSync(r.url); // redirect mendarat di host internal → tolak
+        url = r.url;
+      }
     } catch {
       /* gunakan URL asli */
     }
@@ -710,6 +714,8 @@ async function fetchHtml(pageUrl: string): Promise<string> {
     redirect: 'follow',
     signal: AbortSignal.timeout(15000),
   });
+  // redirect:follow bisa mendarat di host internal — validasi URL akhir
+  assertPublicUrlSync(res.url || pageUrl);
   if (!res.ok) {
     throw new Error(`Halaman merespons ${res.status} ${res.statusText}`);
   }
@@ -809,6 +815,13 @@ async function grabHtml(pageUrl: string): Promise<GrabResult> {
 
   const items: GrabOption[] = [];
   for (const u of urls.slice(0, 8)) {
+    // tautan hasil scan halaman bisa mengarah ke host internal — lewati,
+    // jangan sampai headProbe menyondang layanan LAN/metadata cloud
+    try {
+      await assertPublicUrl(u);
+    } catch {
+      continue;
+    }
     const ext = extFromUrl(u) || '';
     const probe = await headProbe(u);
     const kind: GrabOption['kind'] =
@@ -856,33 +869,98 @@ function safeDecode(s: string): string {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Penahan SSRF                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Oktaf IPv4 termasuk rentang internal? */
+function isPrivateIPv4(o: [number, number, number, number]): boolean {
+  const [a, b] = o;
+  return (
+    a === 0 || // 0.0.0.0/8
+    a === 10 || // 10.0.0.0/8
+    a === 127 || // loopback
+    (a === 172 && b >= 16 && b <= 31) || // 172.16/12
+    (a === 192 && b === 168) || // 192.168/16
+    (a === 169 && b === 254) || // link-local (termasuk metadata cloud 169.254.169.254)
+    (a === 100 && b >= 64 && b <= 127) // CGNAT 100.64/10
+  );
+}
+
+/** Alamat IP (v4/v6, tanpa kurung/zone) termasuk rentang internal? */
+function isPrivateAddress(addrRaw: string): boolean {
+  // IPv4 titik-quad
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(addrRaw)) {
+    return isPrivateIPv4(addrRaw.split('.').map(Number) as [number, number, number, number]);
+  }
+  // IPv6 (buang zone %if, bandingkan huruf kecil)
+  const a = addrRaw.toLowerCase().split('%')[0];
+  if (a === '::' || a === '::1') return true; // unspecified & loopback
+  if (/^f[cd]/.test(a)) return true; // fc00::/7 unique local
+  if (/^fe[89ab]/.test(a)) return true; // fe80::/10 link-local
+  // IPv4-mapped ::ffff:a.b.c.d (titik) atau ::ffff:x:y (heks — bentuk
+  // hasil normalisasi WHATWG URL, mis. [::ffff:127.0.0.1] → ::ffff:7f00:1)
+  const dot = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+  if (dot) return isPrivateIPv4(dot[1].split('.').map(Number) as [number, number, number, number]);
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a);
+  if (hex) {
+    const hi = parseInt(hex[1], 16);
+    const lo = parseInt(hex[2], 16);
+    return isPrivateIPv4([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
+  }
+  return false;
+}
+
 /**
- * Tolak URL ke host privat/lokal (mitigasi SSRF): grabber mem-proxy fetch
- * ke URL apa pun, sehingga host internal (cloud metadata, localhost, LAN)
- * tidak boleh dijangkau lewat /api/grab.
+ * Cek pola hostname/IP internal tanpa DNS (sinkron, cepat).
+ * WHATWG URL sudah menormalkan bentuk IPv4 oktal/heksa/desimal
+ * (mis. http://0x7f.1 → 127.0.0.1), sehingga cukup satu pola.
  */
-export function assertPublicUrl(rawUrl: string): void {
+export function assertPublicUrlSync(rawUrl: string): void {
   let u: URL;
   try {
     u = new URL(rawUrl.trim());
   } catch {
     throw new Error('URL tidak valid.');
   }
-  const h = u.hostname.toLowerCase().replace(/^www\./, '');
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    throw new Error('URL harus memakai protokol http:// atau https://.');
+  }
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
+    !h ||
     h === 'localhost' ||
     h.endsWith('.localhost') ||
     h.endsWith('.local') ||
-    h === '0.0.0.0' ||
-    h === '[::1]' ||
-    h === '::1' ||
-    /^127\./.test(h) ||
-    /^10\./.test(h) ||
-    /^192\.168\./.test(h) ||
-    /^169\.254\./.test(h) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    h.endsWith('.internal') ||
+    h.endsWith('.home.arpa') ||
+    isPrivateAddress(h)
   ) {
     throw new Error('URL ke host internal/lokal tidak diizinkan.');
+  }
+}
+
+/**
+ * Tolak URL ke host privat/lokal (mitigasi SSRF): grabber mem-proxy fetch
+ * ke URL apa pun, sehingga host internal (cloud metadata, localhost, LAN)
+ * tidak boleh dijangkau lewat /api/grab — begitu pula engine unduhan.
+ * Dua lapis: pola hostname/IP, lalu resolusi DNS — semua alamat hasil
+ * resolusi harus publik (menutup localhost/LAN dan rebinding umum).
+ */
+export async function assertPublicUrl(rawUrl: string): Promise<void> {
+  assertPublicUrlSync(rawUrl);
+  const u = new URL(rawUrl.trim());
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  // IP literal tidak butuh DNS
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return;
+  let addrs: Array<{ address: string }>;
+  try {
+    addrs = await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new Error('Hostname tidak bisa diselesaikan (DNS gagal).');
+  }
+  if (addrs.length === 0 || addrs.some((a) => isPrivateAddress(a.address))) {
+    throw new Error('URL mengarah ke alamat internal/lokal tidak diizinkan.');
   }
 }
 
@@ -895,7 +973,7 @@ export async function grabMedia(rawUrl: string): Promise<GrabResult> {
   if (!/^https?:\/\//i.test(url)) {
     throw new Error('URL harus diawali http:// atau https://');
   }
-  assertPublicUrl(url);
+  await assertPublicUrl(url);
 
   // 1) URL file media langsung — tanpa perlu memproses halaman.
   const directExt = extFromUrl(url);
