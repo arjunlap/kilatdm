@@ -23,14 +23,24 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    if (body.url.length > 2048) {
+      return NextResponse.json(
+        { error: 'URL terlalu panjang (maks 2048 karakter)' },
+        { status: 400 }
+      );
+    }
     const task = await engine.addReal(body.url, {
       filename: typeof body.filename === 'string' ? body.filename : undefined,
     });
     return NextResponse.json({ task });
   } catch (e) {
-    return NextResponse.json(
-      { error: (e as Error).message || 'Gagal menambahkan unduhan' },
-      { status: 400 }
-    );
+    const msg = (e as Error).message || 'Gagal menambahkan unduhan';
+    // kegagalan sumber upstream (server tujuan tak terjangkau/menolak) → 502,
+    // selaras dengan /api/grab; salah input pengguna tetap 400
+    const upstream =
+      /tidak bisa mengakses|koneksi gagal|terlalu banyak redirect|server menolak|merespons/i.test(
+        msg
+      );
+    return NextResponse.json({ error: msg }, { status: upstream ? 502 : 400 });
   }
 }
