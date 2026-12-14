@@ -6,7 +6,7 @@
  *         resources/app-server menggunakan binary Electron sendiri
  *         (ELECTRON_RUN_AS_NODE), lalu membukanya di BrowserWindow.
  */
-const { app, BrowserWindow, shell, session, Menu } = require('electron');
+const { app, BrowserWindow, shell, session, Menu, dialog } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
@@ -15,6 +15,7 @@ const PORT = 31773;
 const URL_APP = `http://127.0.0.1:${PORT}`;
 let serverProc = null;
 let mainWindow = null;
+let quitting = false;
 
 function startBundledServer() {
   const serverDir = path.join(process.resourcesPath, 'app-server');
@@ -32,6 +33,20 @@ function startBundledServer() {
     windowsHide: true,
   });
   serverProc.on('error', (e) => console.error('[server]', e));
+  // server internal mati mendadak → beri tahu pengguna, jangan kosongkan jendela diam-diam
+  serverProc.on('exit', (code) => {
+    serverProc = null;
+    if (!quitting) {
+      dialog.showErrorBox(
+        'KilatDM berhenti bekerja',
+        'Server internal KilatDM berhenti' +
+          (code != null ? ` (kode ${code})` : '') +
+          '. Unduhan yang sedang berjalan akan dilanjutkan dari posisi terakhir\n' +
+          'setelah Anda membuka aplikasi lagi. Coba buka KilatDM sekali lagi.'
+      );
+      app.quit();
+    }
+  });
 }
 
 function waitForServer(timeoutMs = 30000) {
@@ -76,6 +91,15 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // kunci navigasi pada origin aplikasi: navigasi keluar (iframe/top-level)
+  // diblokir dan dilempar ke browser — mencegah jendela dipakai memuat situs lain
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== URL_APP && !url.startsWith(URL_APP + '/')) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+
   mainWindow.loadURL(URL_APP);
 }
 
@@ -115,7 +139,19 @@ app.whenReady().then(async () => {
   });
 });
 
+app.on('before-quit', () => {
+  quitting = true;
+  if (serverProc) {
+    serverProc.kill();
+    serverProc = null;
+  }
+});
+
 app.on('window-all-closed', () => {
-  if (serverProc) serverProc.kill();
-  app.quit();
+  if (serverProc) {
+    serverProc.kill();
+    serverProc = null;
+  }
+  // pola standar macOS: aplikasi tetap hidup di dock, ikon activate membuka jendela lagi
+  if (process.platform !== 'darwin') app.quit();
 });
