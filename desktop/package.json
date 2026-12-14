@@ -1,0 +1,15 @@
+{
+  "name": "kilatdm-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shell desktop KilatDM (membungkus server Next.js + antarmuka web)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
