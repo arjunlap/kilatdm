@@ -422,7 +422,7 @@ export class DownloadEngine {
 
   // ---------- API publik engine ----------
 
-  async addReal(url: string): Promise<PublicTask> {
+  async addReal(url: string, opts?: { filename?: string }): Promise<PublicTask> {
     const clean = url.trim();
     if (!/^https?:\/\//i.test(clean)) {
       throw new Error('URL harus diawali http:// atau https://');
@@ -434,7 +434,11 @@ export class DownloadEngine {
       throw new Error((e as Error).message);
     }
 
-    const rawName = probe.filename || filenameFromUrl(clean);
+    // Nama file dari hasil grabber (video YouTube dll.) atau dari probe server.
+    const rawName =
+      opts?.filename
+        ? sanitizeFilename(opts.filename)
+        : probe.filename || filenameFromUrl(clean);
     const filename = ensureExtension(rawName, probe.mime);
     const category = categorizeFile(filename, probe.mime);
     const unique = this.uniqueFilename(filename);
