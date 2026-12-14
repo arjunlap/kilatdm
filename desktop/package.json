@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "description": "Shell desktop KilatDM (membungkus server Next.js + antarmuka web)",
+  "homepage": "https://github.com/arjunlap/kilatdm",
+  "author": "KilatDM <arjunlap@users.noreply.github.com>",
   "main": "main.js",
   "scripts": {
     "icons": "python assets/generate_icons.py",
