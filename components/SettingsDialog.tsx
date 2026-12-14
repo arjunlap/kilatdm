@@ -1,0 +1,138 @@
+'use client';
+
+import { useState } from 'react';
+import type { Settings } from '@/lib/types';
+import { IconSpinner, IconX } from './icons';
+
+interface Props {
+  settings: Settings;
+  onSaved: (msg: string) => void;
+  onClose: () => void;
+}
+
+const LIMIT_PRESETS = [
+  { label: 'Tanpa batas', value: 0 },
+  { label: '1 MB/s', value: 1024 },
+  { label: '4 MB/s', value: 4096 },
+  { label: '16 MB/s', value: 16384 },
+];
+
+export default function SettingsDialog({ settings, onSaved, onClose }: Props) {
+  const [conn, setConn] = useState(settings.maxConnectionsPerFile);
+  const [conc, setConc] = useState(settings.maxConcurrentDownloads);
+  const [limit, setLimit] = useState(settings.speedLimitKBps);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          maxConnectionsPerFile: conn,
+          maxConcurrentDownloads: conc,
+          speedLimitKBps: limit,
+        }),
+      });
+      if (res.ok) {
+        onSaved('Pengaturan tersimpan');
+        onClose();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="dialog-head">
+          <div className="dialog-title">Pengaturan</div>
+          <button className="dialog-close" onClick={onClose} aria-label="Tutup">
+            <IconX size={16} />
+          </button>
+        </div>
+
+        <div className="field">
+          <label>Koneksi paralel per file</label>
+          <div className="slider-row">
+            <input
+              type="range"
+              min={1}
+              max={32}
+              step={1}
+              value={conn}
+              onChange={(e) => setConn(Number(e.target.value))}
+            />
+            <span className="slider-value">{conn}x</span>
+          </div>
+          <span className="hint">
+            Semakin banyak segmen, semakin cepat di server yang mendukung Range —
+            persis keunggulan IDM.
+          </span>
+        </div>
+
+        <div className="field">
+          <label>Unduhan serentak</label>
+          <div className="slider-row">
+            <input
+              type="range"
+              min={1}
+              max={10}
+              step={1}
+              value={conc}
+              onChange={(e) => setConc(Number(e.target.value))}
+            />
+            <span className="slider-value">{conc} file</span>
+          </div>
+          <span className="hint">
+            Unduhan lain otomatis masuk antrian hingga ada slot kosong.
+          </span>
+        </div>
+
+        <div className="field">
+          <label>Batas kecepatan global</label>
+          <div className="chips-row" style={{ marginBottom: 8 }}>
+            {LIMIT_PRESETS.map((p) => (
+              <button
+                key={p.value}
+                className={`chip-btn ${limit === p.value ? 'active' : ''}`}
+                style={
+                  limit === p.value
+                    ? { color: '#22d3ee', borderColor: 'rgba(34,211,238,.4)' }
+                    : undefined
+                }
+                onClick={() => setLimit(p.value)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              className="text-input"
+              type="number"
+              min={0}
+              step={128}
+              value={limit}
+              onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))}
+              style={{ width: 160 }}
+            />
+            <span className="hint">KB/s — isi 0 untuk tanpa batas</span>
+          </div>
+        </div>
+
+        <div className="dialog-foot">
+          <button className="btn-ghost" onClick={onClose}>
+            Batal
+          </button>
+          <button className="btn-primary" onClick={() => void save()} disabled={busy}>
+            {busy && <IconSpinner size={15} />}
+            Simpan
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
