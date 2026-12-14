@@ -104,9 +104,13 @@ function extFromMime(mime?: string): string {
 
 function cleanName(raw: string): string {
   return raw
+    // Buang tautan (https://t.co/..., s.id/..., dst.) agar nama file rapi
+    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ')
+    .replace(/\b[a-z0-9-]+\.(?:t\.co|co|com|net|org|id|gg|ly|be|to)\/\S*/gi, ' ')
     .replace(/[/\\:*?"<>|\r\n\t]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/[.!,\-:;]+\s*$/, '')
     .slice(0, 120);
 }
 
@@ -567,9 +571,9 @@ async function fetchTikTokViaTikwm(pageUrl: string): Promise<{
 }
 
 async function grabTikTok(pageUrl: string): Promise<GrabResult> {
-  // Selesaikan tautan pendek vm.tiktok.com / tiktok.com/t/...
+  // Selesaikan tautan pendek vm.tiktok.com / vt.tiktok.com / tiktok.com/t/...
   let url = pageUrl;
-  if (/vm\.tiktok\.com|\/t\/[A-Za-z0-9]/.test(url)) {
+  if (/v[mt]\.tiktok\.com|\/t\/[A-Za-z0-9]/.test(url)) {
     try {
       const r = await fetch(url, {
         headers: { 'User-Agent': UA },
