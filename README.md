@@ -4,7 +4,7 @@ Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebi
 
 ![teknologi](https://img.shields.io/badge/Next.js-16-black) ![react](https://img.shields.io/badge/React-19-blue) ![electron](https://img.shields.io/badge/Electron-33-purple)
 
-![Tampilan utama KilatDM](docs/screenshots/dashboard.png)
+![Tampilan utama KilatDM](https://kilatdm-0v7j.zai-ai.site/screenshots/dashboard.png)
 
 > Dashboard KilatDM: statistik langsung, grafik kecepatan real-time, dan progress bar multi-koneksi per berkas.
 
@@ -23,13 +23,13 @@ Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebi
 
 **Detail per segmen** — setiap koneksi menampilkan progres byte-nya sendiri, lengkap dengan durasi, tipe MIME, dan posisi file.
 
-![Detail segmen](docs/screenshots/detail-segmen.png)
+![Detail segmen](https://kilatdm-0v7j.zai-ai.site/screenshots/detail-segmen.png)
 
 **Tema terang** dan **dialog unduhan baru** dengan pintasan URL publik (Cloudflare, OVH, GitHub RAW) serta unduhan demo:
 
 | Tema terang | Dialog unduhan baru |
 | --- | --- |
-| ![Tema terang](docs/screenshots/tema-terang.png) | ![Dialog unduhan baru](docs/screenshots/dialog-tambah.png) |
+| ![Tema terang](https://kilatdm-0v7j.zai-ai.site/screenshots/tema-terang.png) | ![Dialog unduhan baru](https://kilatdm-0v7j.zai-ai.site/screenshots/dialog-tambah.png) |
 
 ## Fitur
 
@@ -81,7 +81,6 @@ git push origin v1.0.0   # workflow otomatis melampirkan .exe ke Release ini
 │   ├── layout.tsx
 │   └── page.tsx            # UI utama (client)
 ├── components/             # SpeedChart, TaskItem, AddDialog, SettingsDialog, icons
-├── docs/screenshots/       # tangkapan layar asli aplikasi (dipakai README)
 ├── lib/
 │   ├── engine.ts           # download engine: multi-koneksi adaptif, retry, limiter
 │   ├── grabber.ts          # deteksi video: YouTube, X/Twitter, TikTok, HTML umum
@@ -89,9 +88,10 @@ git push origin v1.0.0   # workflow otomatis melampirkan .exe ke Release ini
 │   ├── format.ts           # formatter bytes/kecepatan/ETA
 │   └── types.ts
 ├── desktop/                # shell Electron (main.js + electron-builder.yml)
-├── .github/workflows/      # CI: build .exe Windows otomatis
 └── storage/                # riwayat + file terunduh (tidak di-commit)
 ```
+
+Tangkapan layar aplikasi disaji langsung dari situs demo: [kilatdm-0v7j.zai-ai.site/screenshots](https://kilatdm-0v7j.zai-ai.site/screenshots/dashboard.png).
 
 ## Cara kerja akselerasi
 
