@@ -323,7 +323,8 @@ async function grabTwitter(pageUrl: string): Promise<GrabResult> {
     video?: { variants?: TwVariant[] };
     photos?: Array<{ url?: string }>;
     card?: { binding_values?: Record<string, { string_value?: string }> };
-  };
+  } | undefined;
+  let syndErr = '';
   try {
     const res = await fetch(api, {
       headers: { 'User-Agent': UA },
@@ -335,7 +336,22 @@ async function grabTwitter(pageUrl: string): Promise<GrabResult> {
     if (!res.ok) throw new Error(`Layanan syndication X merespons ${res.status}`);
     je = await res.json();
   } catch (e) {
-    throw new Error('Gagal membaca tweet: ' + String((e as Error).message).slice(0, 140));
+    // jangan langsung menyerah: simpan error, coba cadangan fxtwitter
+    syndErr = String((e as Error).message).slice(0, 140);
+  }
+
+  if (!je) {
+    const fx = await fetchViaFxTwitter(id).catch(() => [] as GrabOption[]);
+    if (fx.length === 0) {
+      throw new Error('Gagal membaca tweet: ' + (syndErr || 'tidak ada media.'));
+    }
+    return {
+      source: 'twitter',
+      title: `tweet-${id}`,
+      pageUrl,
+      items: fx.slice(0, 12),
+      notes: [],
+    };
   }
 
   const author = String(je.user?.name ?? '').trim();
@@ -542,19 +558,21 @@ async function fetchTikTokViaTikwm(pageUrl: string): Promise<{
         sizeBytes: size,
       });
     }
-    const imgs = d.images ?? [];
+    // Postingan foto (bila ada)
+    const imgs = Array.isArray(d.images) ? d.images : [];
     imgs.forEach((im, i) => {
-      const u = typeof im === 'string' ? im : im.url;
+      const u = typeof im === 'string' ? im : im?.url;
       if (!u) return;
       items.push({
         url: u.startsWith('http') ? u : `https://www.tikwm.com${u}`,
-        filename: `${desc}-${i + 1}.jpg`,
+        filename: imgs.length > 1 ? `${desc}-${i + 1}.jpg` : `${desc}.jpg`,
         label: `JPG · foto ${imgs.length > 1 ? i + 1 : ''}`.trim(),
         ext: 'jpg',
         mime: 'image/jpeg',
         kind: 'file',
       });
     });
+    // Musik latar
     if (d.music) {
       items.push({
         url: d.music.startsWith('http') ? d.music : `https://www.tikwm.com${d.music}`,
@@ -571,9 +589,9 @@ async function fetchTikTokViaTikwm(pageUrl: string): Promise<{
 }
 
 async function grabTikTok(pageUrl: string): Promise<GrabResult> {
-  // Selesaikan tautan pendek vm.tiktok.com / vt.tiktok.com / tiktok.com/t/...
+  // Selesaikan tautan pendek vm./vt./m.tiktok.com / tiktok.com/t/...
   let url = pageUrl;
-  if (/v[mt]\.tiktok\.com|\/t\/[A-Za-z0-9]/.test(url)) {
+  if (/(?:v[mt]|m)\.tiktok\.com|\/t\/[A-Za-z0-9]/.test(url)) {
     try {
       const r = await fetch(url, {
         headers: { 'User-Agent': UA },
@@ -651,7 +669,9 @@ async function grabTikTok(pageUrl: string): Promise<GrabResult> {
       });
     }
     author = String(aw?.author?.nickname ?? aw?.author?.unique_id ?? '').trim();
-  } else {
+  }
+  if (!aw || items.length === 0) {
+    // jalur utama gagal, ATAU sukses tapi tanpa media → coba cadangan tikwm
     const viaTikwm = await fetchTikTokViaTikwm(url || pageUrl);
     if (!viaTikwm) {
       throw new Error(
@@ -694,6 +714,10 @@ async function fetchHtml(pageUrl: string): Promise<string> {
     throw new Error(`Halaman merespons ${res.status} ${res.statusText}`);
   }
   const ct = res.headers.get('content-type') ?? '';
+  const len = Number(res.headers.get('content-length') ?? '0');
+  if (!ct.includes('html') && len > 3_000_000) {
+    throw new Error('Berkas terlalu besar untuk diproses sebagai halaman.');
+  }
   const buf = await res.arrayBuffer();
   const text = new TextDecoder('utf-8', { fatal: false }).decode(buf.slice(0, 3_000_000));
   if (!ct.includes('html') && !/<html|<!doctype/i.test(text.slice(0, 1000))) {
@@ -712,10 +736,17 @@ function scanHtmlMedia(html: string, pageUrl: string): { urls: string[]; title?:
     if (/^https?:\/\//i.test(u)) urls.push(u);
   };
 
-  // 1) Meta OpenGraph / Twitter player stream
-  const metaRe =
-    /<meta[^>]+(?:property|name)=["'](og:video(?:[:_](?:url|secure_url))?|twitter:player:stream)["'][^>]*content=["']([^"']+)["']/gi;
-  for (const m of html.matchAll(metaRe)) push(m[2]);
+  // 1) Meta OpenGraph / Twitter player stream (urutan atribut bebas)
+  for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const t0 = tag[0];
+    if (
+      !/(?:property|name)=["'](?:og:video(?:[:_](?:url|secure_url))?|twitter:player:stream)["']/i.test(t0)
+    ) {
+      continue;
+    }
+    const c = /content=["']([^"']+)["']/i.exec(t0);
+    if (c) push(c[1]);
+  }
 
   // 2) Tag video/audio/source
   const tagRe = /<(?:video|audio|source)[^>]+src=["']([^"']+)["']/gi;
@@ -787,7 +818,7 @@ async function grabHtml(pageUrl: string): Promise<GrabResult> {
     const mimeKind = extFromMime(probe?.mime);
     const finalExt = ext || mimeKind || 'mp4';
     const nameFromUrl = cleanName(
-      decodeURIComponent(
+      safeDecode(
         (() => {
           try {
             return new URL(u).pathname.split('/').filter(Boolean).pop() ?? 'media';
@@ -816,6 +847,45 @@ function formatSize(n: number): string {
   return Math.round(n / 1024) + ' KB';
 }
 
+/** decodeURIComponent yang aman: %-encoding rusak tidak melempar URIError. */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/**
+ * Tolak URL ke host privat/lokal (mitigasi SSRF): grabber mem-proxy fetch
+ * ke URL apa pun, sehingga host internal (cloud metadata, localhost, LAN)
+ * tidak boleh dijangkau lewat /api/grab.
+ */
+export function assertPublicUrl(rawUrl: string): void {
+  let u: URL;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    throw new Error('URL tidak valid.');
+  }
+  const h = u.hostname.toLowerCase().replace(/^www\./, '');
+  if (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h === '0.0.0.0' ||
+    h === '[::1]' ||
+    h === '::1' ||
+    /^127\./.test(h) ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^169\.254\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  ) {
+    throw new Error('URL ke host internal/lokal tidak diizinkan.');
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Titik masuk                                                         */
 /* ------------------------------------------------------------------ */
@@ -825,6 +895,7 @@ export async function grabMedia(rawUrl: string): Promise<GrabResult> {
   if (!/^https?:\/\//i.test(url)) {
     throw new Error('URL harus diawali http:// atau https://');
   }
+  assertPublicUrl(url);
 
   // 1) URL file media langsung — tanpa perlu memproses halaman.
   const directExt = extFromUrl(url);
@@ -840,7 +911,7 @@ export async function grabMedia(rawUrl: string): Promise<GrabResult> {
       items: [
         {
           url,
-          filename: decodeURIComponent((() => {
+          filename: safeDecode((() => {
             try {
               return new URL(url).pathname.split('/').filter(Boolean).pop() ?? `media.${directExt}`;
             } catch {
