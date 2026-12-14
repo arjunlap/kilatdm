@@ -191,8 +191,17 @@ async function probeUrl(url: string): Promise<ProbeResult> {
       signal: AbortSignal.timeout(20_000),
     });
     const probe = headersToProbe(res.headers);
-    if (res.statusCode === 206) probe.acceptRanges = true;
-    res.body.dump().catch(() => {});
+    if (res.statusCode === 206) {
+      probe.acceptRanges = true;
+      res.body.dump().catch(() => {}); // body hanya ±1 byte
+    } else {
+      // server mengabaikan Range dan mengirim file utuh — jangan hisap bandwidth
+      try {
+        res.body.destroy();
+      } catch {
+        /* abaikan */
+      }
+    }
     return probe;
   } catch (e) {
     throw new Error(
@@ -322,7 +331,9 @@ export class DownloadEngine {
             filePath: t.filePath,
           })),
         };
-        fs.writeFileSync(TASKS_FILE, JSON.stringify(payload));
+        const tmp = TASKS_FILE + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(payload));
+        fs.renameSync(tmp, TASKS_FILE); // atomik: crash di tengah save tidak merusak histori lama
       } catch (e) {
         console.error('[engine] gagal menyimpan tasks.json:', e);
       }
@@ -361,7 +372,7 @@ export class DownloadEngine {
       global += t.speedBps;
       if (delta > 0) t.stallSince = now;
       else if (now - t.stallSince > STALL_TIMEOUT_MS) {
-        void this.failTask(t, 'Koneksi macet (tidak ada data >45 dtk)');
+        void this.failTask(t, 'Koneksi macet (tidak ada data >2 mnt)');
       }
     }
     this.history.push(global);
@@ -371,13 +382,20 @@ export class DownloadEngine {
 
   private demoTick() {
     const now = Date.now();
+    const demoAktif = [...this.tasks.values()].filter(
+      (x) => x.demo && x.status === 'downloading'
+    ).length;
     for (const t of this.tasks.values()) {
       if (!t.demo || t.status !== 'downloading') continue;
       if (!t.demoSpeedBps) t.demoSpeedBps = (4 + Math.random() * 8) * 1024 * 1024;
       let inc =
         (t.demoSpeedBps / 4) * (0.75 + Math.random() * 0.5);
       if (this.settings.speedLimitKBps > 0) {
-        inc = Math.min(inc, (this.settings.speedLimitKBps * 1024) / 4);
+        // kuota limiter dibagi rata antar semua task demo aktif (bukan per task)
+        inc = Math.min(
+          inc,
+          (this.settings.speedLimitKBps * 1024) / 4 / Math.max(1, demoAktif)
+        );
       }
       const remaining = t.totalBytes - t.receivedBytes;
       inc = Math.min(inc, Math.max(0, remaining));
@@ -539,6 +557,7 @@ export class DownloadEngine {
         this.resumeTask(t);
         break;
       case 'cancel':
+        if (t.status === 'completed') break; // cancel pada task selesai tak boleh menghapus filenya
         this.cancelTask(t);
         break;
       case 'retry':
@@ -628,12 +647,20 @@ export class DownloadEngine {
         t.connections = n;
       }
       if (!t.handle) {
-        t.handle = fresh
-          ? await fsp.open(t.filePath!, 'w')
-          : await fsp.open(t.filePath!, 'r+');
+        const h = await fsp.open(t.filePath!, fresh ? 'w' : 'r+');
         if (fresh && t.totalBytes > 0) {
-          await t.handle.truncate(t.totalBytes); // pre-alokasi agar disk penuh terdeteksi
+          await h.truncate(t.totalBytes); // pre-alokasi agar disk penuh terdeteksi
         }
+        if (gen !== t.gen) {
+          // dipause/cancel saat menyiapkan — tutup handle, jangan bocorkan fd
+          try {
+            await h.close();
+          } catch {
+            /* abaikan */
+          }
+          return;
+        }
+        t.handle = h;
       }
       if (gen !== t.gen) return; // dipause/cancel saat menyiapkan
       t.status = 'downloading';
@@ -773,7 +800,15 @@ export class DownloadEngine {
       const status = res.statusCode;
       if (status < 200 || status >= 300) {
         if (status === 416) {
+          const cr = headerGet(res.headers, 'content-range'); // "bytes */<ukuran>"
+          const real = parseInt(cr.split('/')[1] ?? '', 10);
           res.body.dump().catch(() => {});
+          if (Number.isFinite(real) && t.totalBytes > 0 && real !== t.totalBytes) {
+            // file di server berubah sejak probe → ekor sparse nol = korup
+            throw new Error(
+              `Ukuran file berubah di server (${t.totalBytes} → ${real} byte). Hapus lalu unduh ulang.`
+            );
+          }
           return { ok: 'done' };
         }
         res.body.dump().catch(() => {});
@@ -786,15 +821,23 @@ export class DownloadEngine {
         throw new Error(`Server menolak permintaan (HTTP ${status})`);
       }
 
-      if (status !== 206 && seg.end >= 0 && pos !== seg.start) {
-        // server mengabaikan Range saat resume; ulang segmen dari awal
-        const lost = seg.received;
-        seg.received = 0;
-        t.receivedBytes -= lost;
-        pos = seg.start;
-      }
-
       const segLen = seg.end < 0 ? Infinity : seg.end - seg.start + 1;
+      const hardEnd = seg.end < 0 ? Number.POSITIVE_INFINITY : seg.end;
+      // Validasi Range: body non-206 = file utuh dari byte 0.
+      // Hanya segmen pertama yang masih kosong boleh menyerapnya — segmen
+      // lain menulis di offset salah = korupsi diam-diam.
+      const ranged = seg.start > 0 || pos > seg.start;
+      if (status !== 206 && ranged) {
+        try {
+          res.body.destroy();
+        } catch {
+          /* abaikan */
+        }
+        return {
+          ok: 'transient',
+          err: new Error('Server mengabaikan Range (HTTP 200)'),
+        };
+      }
       try {
         for await (const chunk of res.body) {
           if (gen !== t.gen) {
@@ -809,6 +852,9 @@ export class DownloadEngine {
                 res.body.destroy();
                 return { ok: 'done' };
               }
+              // menunggu kuota limiter ≠ koneksi macet: segarkan stallSince
+              // agar watchdog tidak mengeksekusi task yang sehat
+              t.stallSince = Date.now();
               await new Promise((r) => setTimeout(r, 100));
             }
           }
@@ -819,11 +865,14 @@ export class DownloadEngine {
             res.body.destroy();
             return { ok: 'done' };
           }
-          await handle.write(buf, 0, buf.length, pos);
-          pos += buf.length;
-          seg.received += buf.length;
-          t.receivedBytes += buf.length;
-          if (Number.isFinite(this.allowance)) this.allowance -= buf.length;
+          const room = hardEnd - pos + 1; // jangan pernah menulis lewat batas segmen
+          if (room <= 0) break;
+          const n = Math.min(buf.length, room);
+          await handle.write(buf, 0, n, pos);
+          pos += n;
+          seg.received += n;
+          t.receivedBytes += n;
+          if (Number.isFinite(this.allowance)) this.allowance -= n;
           t.stallSince = Date.now();
         }
       } catch (e) {
@@ -856,7 +905,7 @@ export class DownloadEngine {
 
   private pauseTask(t: RuntimeTask) {
     if (!['downloading', 'connecting', 'queued'].includes(t.status)) return;
-    const gen = ++t.gen;
+    ++t.gen;
     for (const ac of t.controllers) {
       try {
         ac.abort();
@@ -867,20 +916,26 @@ export class DownloadEngine {
     t.controllers = [];
     t.status = 'paused';
     t.speedBps = 0;
-    void (async () => {
-      try {
-        if (t.handle) {
-          await t.handle.close();
-        }
-      } catch {
+    // lepaskan referensi handle secara SINKRON agar resume langsung membuka
+    // handle baru; close lama berjalan di belakang (mencegah race pause→resume
+    // yang memakai handle yang sedang ditutup → EBADF palsu)
+    const h = t.handle;
+    t.handle = null;
+    if (h) {
+      void h.close().catch(() => {
         /* abaikan */
-      }
-      if (t.handle && gen === t.gen) t.handle = null;
-    })();
+      });
+    }
   }
 
   private resumeTask(t: RuntimeTask) {
     if (!['paused', 'queued'].includes(t.status)) return;
+    if (!t.demo && (t.segments?.length ?? 0) > 0 && !fs.existsSync(t.filePath ?? '')) {
+      // file parsial hilang (dihapus manual); mulai dari nol, bukan ENOENT
+      t.receivedBytes = 0;
+      t.segments = [];
+      t.lastSampleBytes = 0;
+    }
     t.status = 'queued';
     t.error = undefined;
     t.lastSampleBytes = t.receivedBytes;
@@ -901,7 +956,7 @@ export class DownloadEngine {
   }
 
   private cancelTask(t: RuntimeTask) {
-    const gen = ++t.gen;
+    ++t.gen;
     for (const ac of t.controllers) {
       try {
         ac.abort();
@@ -912,22 +967,28 @@ export class DownloadEngine {
     t.controllers = [];
     t.status = 'canceled';
     t.speedBps = 0;
-    void (async () => {
-      try {
-        if (t.handle) await t.handle.close();
-      } catch {
+    // reset progres sinkron: retry setelah cancel selalu mulai dari nol,
+    // sehingga retry cepat tidak mewarisi segmen lama ke file yang dihapus
+    if (!t.demo) {
+      t.segments = [];
+      t.receivedBytes = 0;
+      t.lastSampleBytes = 0;
+    }
+    const h = t.handle;
+    t.handle = null;
+    if (h) {
+      void h.close().catch(() => {
         /* abaikan */
+      });
+    }
+    if (!t.demo && t.filePath) {
+      try {
+        fs.unlinkSync(t.filePath); // sinkron: menutup celah retry-selagi-unlink
+      } catch {
+        /* file belum dibuat, atau (Windows) masih terkunci handle —
+           retry akan membuka 'w' dan memotong ulang */
       }
-      t.handle = null;
-      if (!t.demo && t.filePath) {
-        try {
-          await fsp.unlink(t.filePath);
-        } catch {
-          /* file belum dibuat */
-        }
-      }
-      this.persist();
-    })();
+    }
   }
 
   removeTask(t: RuntimeTask) {
@@ -940,6 +1001,7 @@ export class DownloadEngine {
     // jangan menimpa status yang sudah berubah (pause/cancel/selesai)
     if (['paused', 'canceled', 'completed'].includes(t.status)) return;
     const gen = ++t.gen;
+    void gen;
     for (const ac of t.controllers) {
       try {
         ac.abort();
@@ -951,12 +1013,13 @@ export class DownloadEngine {
     t.status = 'failed';
     t.error = message;
     t.speedBps = 0;
+    const h = t.handle;
+    t.handle = null;
     try {
-      if (t.handle) await t.handle.close();
+      if (h) await h.close();
     } catch {
       /* abaikan */
     }
-    if (gen === t.gen) t.handle = null;
     this.persist();
     this.ensureQueue();
   }
@@ -972,14 +1035,13 @@ export class DownloadEngine {
     }
     t.completedAt = Date.now();
     t.speedBps = 0;
-    void (async () => {
-      try {
-        if (t.handle) await t.handle.close();
-      } catch {
+    const h = t.handle;
+    t.handle = null;
+    if (h) {
+      void h.close().catch(() => {
         /* abaikan */
-      }
-      t.handle = null;
-    })();
+      });
+    }
     this.persist();
     this.ensureQueue();
   }
