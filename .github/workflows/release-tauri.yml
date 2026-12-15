@@ -97,10 +97,10 @@ jobs:
 
             Dibangun otomatis dari commit `${{ github.sha }}` (ref `${{ github.ref_name }}`).
           files: |
-            dist/*.exe
-            dist/*.deb
-            dist/*.rpm
-            dist/*.AppImage
-            dist/*.dmg
+            dist/**/*.exe
+            dist/**/*.deb
+            dist/**/*.rpm
+            dist/**/*.AppImage
+            dist/**/*.dmg
           draft: false
           prerelease: true
