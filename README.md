@@ -4,7 +4,7 @@ Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebi
 
 ![teknologi](https://img.shields.io/badge/Next.js-16-black) ![react](https://img.shields.io/badge/React-19-blue) ![electron](https://img.shields.io/badge/Electron-33-purple)
 
-> **v2 dalam pengembangan** — engine **Rust murni** + **UI dashboard tersemat** ada di repo ini (`kilatdm-rs/`: API-kompatibel dengan v1, UI vanilla JS dilayani engine di `/`, shell Tauri, 10 test hijau, CI 3 platform). Lihat [kilatdm-rs/README.md](https://github.com/arjunlap/kilatdm/blob/main/kilatdm-rs/README.md).
+> **v2 dalam pengembangan** — engine **Rust murni** + **UI dashboard tersemat** + **grabber media** ada di repo ini (`kilatdm-rs/`: API-kompatibel dengan v1, UI vanilla JS dilayani engine di `/`, tombol Deteksi YouTube/X/TikTok/HTML, shell Tauri dengan set ikon lengkap, 17 test hijau, CI 3 platform). Lihat [kilatdm-rs/README.md](https://github.com/arjunlap/kilatdm/blob/main/kilatdm-rs/README.md).
 
 ![Tampilan utama KilatDM](https://kilatdm-0v7j.zai-ai.site/screenshots/dashboard.png)
 

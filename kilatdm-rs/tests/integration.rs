@@ -260,3 +260,114 @@ async fn server_serves_embedded_ui() {
         .unwrap();
     assert_eq!(del.status(), StatusCode::OK);
 }
+
+/// Server media uji grabber: halaman HTML dengan og:video + berkas MP4 kecil.
+async fn spawn_grab_server(n: usize) -> std::net::SocketAddr {
+    let body: Arc<Vec<u8>> = Arc::new((0..n).map(|i| (i % 253) as u8).collect());
+    async fn serve_media(State(b): State<Arc<Vec<u8>>>, hdr: HeaderMap) -> Response {
+        serve_range(&b, &hdr)
+    }
+    let page = format!(
+        "<!doctype html><html><head><meta charset='utf-8'>\
+         <meta property='og:title' content='Kilat Klip'>\
+         <meta property='og:video' content='/klip.mp4'>\
+         <title>Kilat Klip</title></head>\
+         <body><video src='/klip.mp4' controls></video></body></html>"
+    );
+    let page2 = page.clone();
+    let app = Router::new()
+        .route(
+            "/page.html",
+            get(move || {
+                let p = page2.clone();
+                async move {
+                    (
+                        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                        p,
+                    )
+                }
+            }),
+        )
+        .route("/klip.mp4", get(serve_media))
+        .with_state(body);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+    addr
+}
+
+/// POST /api/grab: berkas langsung → source "direct" + ukuran HEAD;
+/// halaman HTML → og:video dikenali, judul terbaca; opsi hasil deteksi
+/// lalu bisa langsung diunduh via /api/tasks sampai selesai.
+#[tokio::test]
+async fn grab_direct_and_html() {
+    let eng = Engine::new(temp_dir("grab"), true); // allow_private → loopback
+    let addr = spawn_grab_server(64_000).await;
+    let base = format!("http://{addr}");
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = listener.local_addr().unwrap();
+    let eng2 = Arc::clone(&eng);
+    tokio::spawn(async move {
+        axum::serve(listener, kilatdm::server::app(eng2)).await.unwrap();
+    });
+    let api_base = format!("http://{api}");
+    let client = reqwest::Client::new();
+
+    // 1) berkas media langsung
+    let grab1: serde_json::Value = serde_json::from_str(
+        &client
+            .post(format!("{api_base}/api/grab"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(format!(r#"{{"url":"{base}/klip.mp4"}}"#))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grab1["source"], "direct", "{grab1}");
+    assert_eq!(grab1["items"][0]["ext"], "mp4");
+    assert_eq!(grab1["items"][0]["sizeBytes"], 64000.0);
+    assert_eq!(grab1["items"][0]["kind"], "video");
+
+    // 2) halaman HTML → og:video + judul + dedupe
+    let grab2: serde_json::Value = serde_json::from_str(
+        &client
+            .post(format!("{api_base}/api/grab"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(format!(r#"{{"url":"{base}/page.html"}}"#))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grab2["source"], "html", "{grab2}");
+    assert_eq!(grab2["title"], "Kilat Klip");
+    assert_eq!(grab2["items"].as_array().unwrap().len(), 1);
+    assert_eq!(grab2["items"][0]["url"], format!("{base}/klip.mp4"));
+    assert_eq!(grab2["items"][0]["filename"], "klip.mp4");
+
+    // 3) unduh opsi hasil deteksi sampai selesai
+    let url = grab2["items"][0]["url"].as_str().unwrap().to_string();
+    let add = client
+        .post(format!("{api_base}/api/tasks"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(serde_json::json!({ "url": url, "filename": "klip-uji.mp4" }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(add.status(), StatusCode::OK);
+    let id = serde_json::from_str::<serde_json::Value>(&add.text().await.unwrap()).unwrap()
+        ["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let t = wait_status(&eng, &id, &[TaskStatus::Completed], 30).await;
+    assert_eq!(t.received_bytes, 64_000.0);
+}

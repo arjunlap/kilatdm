@@ -5,7 +5,7 @@ TypeScript ke **Rust murni** (tokio + reqwest/rustls + axum), tanpa runtime
 Node — kini termasuk **UI dashboard tersemat** (v2.1): dashboard vanilla JS
 di `ui/` yang dilayani langsung oleh engine di `/` dan dimuat jendela Tauri.
 
-Versi: `2.0.0-alpha.2` · Lisensi: MIT · Rust stable ≥ 1.85
+Versi: `2.0.0-alpha.3` · Lisensi: MIT · Rust stable ≥ 1.85
 
 ## Status porting
 
@@ -30,8 +30,9 @@ Versi: `2.0.0-alpha.2` · Lisensi: MIT · Rust stable ≥ 1.85
 | **Fitur MDM:** ekspor/impor setelan & daftar (`/api/backup`) | ✅ |
 | **v2.1:** UI dashboard tersemat (statistik, grafik kecepatan, dialog add/settings, tema) | ✅ |
 | **v2.1:** UI dilayani engine (`/`, `/styles.css`, `/app.js` — `include_str!`) + shell Tauri menunggu server siap | ✅ |
-| Grabber tautan (Twitter/X, YouTube, dll.) | ⏳ v2.2 |
-| Shell desktop (Tauri menggantikan Electron) | 🧩 UI tersemat berjalan di jendela Tauri; bundling & ikon menyusul |
+| **v2.2:** Grabber media — X/Twitter (syndication + vmap + fxtwitter), TikTok (API mobile + tikwm), HTML umum (og:video, tag media, JSON-LD), URL langsung | ✅ |
+| **v2.2:** YouTube via **yt-dlp eksternal** (format progresif/adaptif, ukuran & kualitas) | ✅ |
+| Shell desktop (Tauri menggantikan Electron) | 🧩 UI tersemat berjalan di jendela Tauri; set ikon lengkap (ico/icns/png) siap — installer menyusul |
 | Build CI 3 platform | ✅ |
 
 ## Bangun & jalankan
@@ -46,8 +47,9 @@ cargo build --release
 ./target/release/kilatdm list --data storage
 ```
 
-Uji: `cargo test` — 5 unit + 5 integrasi (loopback penuh, tanpa jaringan;
-termasuk serving UI tersemat + siklus API demo → pause → hapus).
+Uji: `cargo test` — 11 unit + 6 integrasi (loopback penuh, tanpa jaringan;
+termasuk serving UI tersemat, siklus API demo → pause → hapus, dan grabber:
+berkas langsung + halaman HTML → unduh opsi hasil deteksi).
 
 ## API (kontrak identik dengan v1 TS)
 
@@ -60,6 +62,7 @@ termasuk serving UI tersemat + siklus API demo → pause → hapus).
 | `/api/settings` | GET/PUT | field `speedLimitKBps` dipertahankan (kontrak lama) |
 | `/api/demo` | POST | `{sizeMB, name?}` |
 | `/api/backup` | GET/POST | ekspor/impor setelan + daftar (baru) |
+| `/api/grab` | POST | `{url}` → `{source, title?, pageUrl, items[], notes[]}`; upstream gagal → 502 |
 | `/`, `/styles.css`, `/app.js` | GET | UI dashboard tersemat (vanilla JS) |
 
 Field baru yang ditambahkan ke `task` (additive, UI lama mengabaikannya):
@@ -76,6 +79,8 @@ src/
   pool.rs       pool koneksi adaptif per segmen, retry, redirect manual
                 (SSRF per hop), rotasi mirror, limiter global
   ssrf.rs       penahan SSRF dua lapis (pola host/IP + resolusi DNS)
+  grabber.rs    deteksi media: X/Twitter, TikTok, HTML, langsung, YouTube
+                (via yt-dlp eksternal) — kontrak /api/grab identik v1
   categories.rs kategori ekstensi/MIME (port lib/categories.ts)
   types.rs      tipe JSON camelCase (kontrak UI v1) + field baru
 ```
@@ -102,5 +107,8 @@ Binari release: ±7,2 MB (installer Electron v1: ±85 MB).
 2. ✅ **UI tersemat (v2.1)** — dashboard vanilla JS di `ui/` dilayani engine
    (statistik, grafik, dialog add/settings lengkap dengan field baru),
    shell Tauri memuatnya dari server lokal.
-3. **Bundling Tauri** — ikon, installer, dan penandatanganan per platform.
-4. ⏳ **Port grabber (v2.2)** — Twitter/X, YouTube (via yt-dlp eksternal), dst.
+3. ✅ **Grabber media (v2.2)** — X/Twitter, TikTok, HTML umum, URL langsung
+   di Rust murni; YouTube via yt-dlp eksternal; tombol Deteksi + auto-detect
+   saat menempel URL di dialog Unduhan Baru.
+4. **Bundling Tauri** — installer per platform + penandatanganan
+   (set ikon ico/icns/png sudah lengkap).

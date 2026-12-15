@@ -1,7 +1,9 @@
 //! Server API axum — kontrak identik dengan API Next.js KilatDM (v1):
 //! /api/tasks (GET/POST), /api/tasks/{id} (PATCH/DELETE),
 //! /api/settings (GET/PUT), /api/demo (POST),
-//! plus /api/backup (GET/POST) — ekspor/impor setelan & daftar (fitur MDM).
+//! plus /api/backup (GET/POST) — ekspor/impor setelan & daftar (fitur MDM),
+//! dan /api/grab (POST) — deteksi video/audio (YouTube via yt-dlp eksternal,
+//! X/Twitter, TikTok, halaman HTML, URL langsung).
 //! UI dashboard tersemat dilayani dari / (v2.1); CORS longgar agar UI React
 //! versi lama tetap bisa menunjuk server ini di dev.
 
@@ -16,6 +18,7 @@ use serde_json::json;
 use tower_http::cors::CorsLayer;
 
 use crate::engine::Engine;
+use crate::grabber::{self, GrabResult};
 use crate::types::{Settings, SettingsPatch, TasksPayload};
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
@@ -43,6 +46,7 @@ pub fn app(eng: Arc<Engine>) -> Router {
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/demo", post(demo_post))
         .route("/api/backup", get(backup_get).post(backup_post))
+        .route("/api/grab", post(grab_post))
         .route("/", get(index_get))
         .route("/styles.css", get(css_get))
         .route("/app.js", get(js_get))
@@ -82,6 +86,59 @@ async fn css_get() -> axum::response::Response {
 
 async fn js_get() -> axum::response::Response {
     static_response(UI_JS, "text/javascript; charset=utf-8")
+}
+
+#[derive(Deserialize)]
+struct GrabBody {
+    url: String,
+}
+
+/// POST /api/grab — deteksi video/audio dari URL halaman (kontrak v1).
+/// Kegagalan sumber upstream → 502; salah input pengguna → 400.
+async fn grab_post(
+    State(eng): State<Arc<Engine>>,
+    Json(body): Json<GrabBody>,
+) -> Result<Json<GrabResult>, ApiError> {
+    if body.url.trim().is_empty() {
+        return Err(err_pair(StatusCode::BAD_REQUEST, "URL wajib diisi".into()));
+    }
+    if body.url.len() > 2048 {
+        return Err(err_pair(
+            StatusCode::BAD_REQUEST,
+            "URL terlalu panjang (maks 2048 karakter)".into(),
+        ));
+    }
+    match grabber::grab_media(&body.url, eng.allow_private).await {
+        Ok(r) => Ok(Json(r)),
+        Err(e) => {
+            let m = e.to_string();
+            let lower = m.to_lowercase();
+            let upstream = [
+                "merespons",
+                "timeout",
+                "timed out",
+                "aborted",
+                "fetch failed",
+                "koneksi gagal",
+                "tidak bisa mengakses",
+                "terlalu banyak redirect",
+                "connection refused",
+                "failed to lookup",
+                "dns error",
+                "error sending request",
+            ]
+            .iter()
+            .any(|k| lower.contains(k));
+            Err(err_pair(
+                if upstream {
+                    StatusCode::BAD_GATEWAY
+                } else {
+                    StatusCode::BAD_REQUEST
+                },
+                m,
+            ))
+        }
+    }
 }
 
 async fn tasks_get(State(eng): State<Arc<Engine>>) -> Json<TasksPayload> {

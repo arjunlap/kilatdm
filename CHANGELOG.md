@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0.0-alpha.3 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
+
+Langkah v2.2 — **grabber media** di engine Rust + tombol Deteksi:
+
+- **`POST /api/grab`** — kontrak identik dengan v1
+  (`{source, title?, pageUrl, items[], notes[]}`):
+  - **X/Twitter** — syndication CDN (token ala react-tweet) + manifest
+    `.vmap`, cadangan API fxtwitter; foto & video MP4, tanpa kredensial.
+  - **TikTok** — API mobile `aweme/v1/feed` (rotasi 3 host) + cadangan tikwm;
+    video, foto postingan, dan musik latar.
+  - **Halaman HTML umum** — `og:video`, `twitter:player:stream`, tag
+    `video/audio/source`, JSON-LD `contentUrl`, pemindaian tautan media,
+    judul halaman; probe HEAD untuk ukuran.
+  - **URL file langsung** — deteksi ekstensi/MIME + ukuran.
+  - **YouTube** — via **yt-dlp eksternal** (`yt-dlp -J`): format progresif
+    & adaptif dengan label kualitas; pesan jelas bila yt-dlp belum terpasang.
+  - Semua pengambilan halaman melewati penahan SSRF dua lapis yang sama
+    dengan engine (pola host/IP + resolusi DNS, termasuk URL akhir redirect).
+- **UI v2** — tombol **Deteksi** di dialog Unduhan Baru (spin saat memuat),
+  daftar hasil dengan label/ukuran, klik Unduh langsung menambah task;
+  auto-detect saat menempel URL di kolom URL.
+- **Ikon Tauri lengkap** — `icon.ico` (Windows), `icon.icns` (macOS),
+  `32x32/128x128/128@2x.png` + konfigurasi `bundle.icon` siap bundling.
+- Test: +6 unit grabber (klasifikasi URL, ekstensi/MIME, nama bersih, token
+  tweet, vmap, pemindaian HTML) dan +1 integrasi end-to-end (grab direct +
+  HTML → unduh opsi hasil deteksi sampai selesai) — **11 unit + 6 integrasi**.
+
 ## 2.0.0-alpha.2 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
 Langkah v2.1 — **UI dashboard tersemat** ke shell desktop:

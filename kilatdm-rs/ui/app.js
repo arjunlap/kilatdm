@@ -183,6 +183,7 @@ let query = '';
 let theme = 'dark';
 let expanded = new Set(); // id task yang sedang dibentangkan
 let dialogBusy = false;
+let grabbing = false; // deteksi media sedang berjalan
 
 const STATUS_FILTERS = [
   { status: 'downloading', label: 'Aktif' },
@@ -706,18 +707,23 @@ function openAdd() {
       <button class="dialog-close" aria-label="Tutup">${icon('x', 16)}</button>
     </div>
     <div class="field">
-      <label for="add-url">Alamat URL file</label>
+      <label for="add-url">Alamat URL file atau halaman video</label>
       <div class="row-flex">
         <div class="search" style="flex:1">
           ${icon('link', 15)}
-          <input id="add-url" placeholder="Tempel URL file untuk mengunduh"
+          <input id="add-url" placeholder="Tempel URL — video YouTube dsb. terdeteksi otomatis"
                  autocomplete="off" />
         </div>
+        <button class="btn-secondary" id="add-detect"
+                title="Deteksi video/audio dari URL">${icon('film', 15)}Deteksi</button>
         <button class="btn-primary" id="add-submit">Tambah</button>
       </div>
       <span class="hint warn" id="add-error" style="display:none"></span>
+      <span class="hint" id="add-grabbing"
+            style="display:none;align-items:center;gap:6px">${icon('spinner', 13)} Mendeteksi video/audio dari URL…</span>
       <span class="hint" id="add-preview" style="display:none"></span>
     </div>
+    <div id="add-grabbed" style="display:none"></div>
     <div class="field">
       <button type="button" class="chip-btn" id="add-adv-toggle">▸ Opsi lanjutan</button>
       <div id="add-adv" style="display:none">
@@ -789,11 +795,24 @@ function openAdd() {
   };
   urlInput.addEventListener('input', () => {
     setErr('');
+    clearGrab();
     updatePreview();
   });
   urlInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void submitAdd();
   });
+  // Auto-detect: tempel URL video → langsung tampilkan pilihan unduhan.
+  urlInput.addEventListener('paste', (e) => {
+    const text = (e.clipboardData?.getData('text') ?? '').trim();
+    if (isProbablyUrl(text)) {
+      e.preventDefault();
+      urlInput.value = text;
+      setErr('');
+      updatePreview();
+      void detectAdd();
+    }
+  });
+  $('add-detect').addEventListener('click', () => void detectAdd());
 
   const advToggle = $('add-adv-toggle');
   advToggle.addEventListener('click', () => {
@@ -824,7 +843,103 @@ function openAdd() {
   urlInput.focus();
 }
 
-async function submitAdd(forcedUrl) {
+/* ============ deteksi media (port flow Deteksi AddDialog v1) ============ */
+
+function clearGrab() {
+  const el = $('add-grabbed');
+  if (el) {
+    el.innerHTML = '';
+    el.style.display = 'none';
+  }
+}
+
+function sourceLabel(src) {
+  switch (src) {
+    case 'youtube': return 'YouTube';
+    case 'twitter': return 'X/Twitter';
+    case 'tiktok': return 'TikTok';
+    case 'direct': return 'file langsung';
+    default: return 'halaman web';
+  }
+}
+
+async function detectAdd() {
+  if (dialogBusy || grabbing) return;
+  const url = $('add-url').value.trim();
+  const errEl = $('add-error');
+  const grabEl = $('add-grabbing');
+  const setErr = (m) => {
+    errEl.textContent = m || '';
+    errEl.style.display = m ? 'block' : 'none';
+  };
+  setErr('');
+  clearGrab();
+  if (!isProbablyUrl(url)) {
+    setErr('URL tidak valid. Harus diawali http:// atau https://');
+    return;
+  }
+  grabbing = true;
+  grabEl.style.display = 'flex';
+  $('add-detect').disabled = true;
+  $('add-submit').disabled = true;
+  try {
+    const res = await fetch('/api/grab', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErr(data.error ?? 'Gagal mendeteksi media');
+      return;
+    }
+    if (!data.items?.length) {
+      setErr('Tidak ada video/audio yang terdeteksi di URL ini.');
+      return;
+    }
+    renderGrabbed(data);
+  } catch {
+    setErr('Tidak dapat menghubungi server untuk deteksi media');
+  } finally {
+    grabbing = false;
+    grabEl.style.display = 'none';
+    $('add-detect').disabled = false;
+    $('add-submit').disabled = false;
+  }
+}
+
+function renderGrabbed(g) {
+  const el = $('add-grabbed');
+  el.innerHTML = `
+    <label>Hasil deteksi${g.title ? ` — ${esc(g.title)}` : ''}
+      <span class="hint">(${sourceLabel(g.source)})</span></label>
+    <div class="grab-list">
+      ${g.items
+        .map(
+          (item, i) => `
+        <div class="grab-item">
+          <div class="grab-info">
+            <div class="grab-label">${esc(item.label)}</div>
+            <div class="grab-name" title="${esc(item.filename)}">${esc(item.filename)}</div>
+          </div>
+          <button class="btn-primary" data-grab-url="${esc(item.url)}"
+                  data-grab-name="${esc(item.filename)}">Unduh</button>
+        </div>`
+        )
+        .join('')}
+    </div>
+    ${(g.notes ?? [])
+      .map((n) => `<span class="hint" style="display:block;margin-top:6px">${esc(n)}</span>`)
+      .join('')}`;
+  el.style.display = 'block';
+  el.querySelectorAll('[data-grab-url]').forEach((b) =>
+    b.addEventListener('click', () =>
+      void submitAdd(b.dataset.grabUrl, b.dataset.grabName)
+    )
+  );
+}
+
+async function submitAdd(forcedUrl, forcedName) {
   if (dialogBusy) return; // cegah submit ganda (Enter/klik beruntun)
   const urlInput = $('add-url');
   const url = (forcedUrl ?? urlInput.value).trim();
@@ -851,6 +966,7 @@ async function submitAdd(forcedUrl) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         url,
+        ...(forcedName ? { filename: forcedName } : {}),
         ...(mirrors.length ? { mirrors } : {}),
         ...(Number.isFinite(scheduledAt) ? { scheduledAt } : {}),
       }),
