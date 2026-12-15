@@ -12,9 +12,15 @@
 // - instansi tunggal: peluncuran kedua menghadirkan jendela yang sudah ada;
 // - ukuran/posisi/status maksimisasi jendela diingat antar sesi
 //   (plugin window-state).
+//
+// Perilaku shell (beta.3):
+// - yt-dlp yang dibundel berdampingan dengan aplikasi (Tauri externalBin)
+//   diaktifkan otomatis saat start — deteksi YouTube bekerja tanpa
+//   memasang Python/yt-dlp.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use kilatdm::engine::Engine;
+use kilatdm::ytdlp::{resolve_yt_dlp_from, ytdlp_candidates, YTDLP_ENV};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -95,7 +101,40 @@ async fn save_file_as(
     }
 }
 
+/// Beta.3 — bundling yt-dlp: bila biner yt-dlp terbundel berdampingan dengan
+/// aplikasi (Tauri `externalBin`: folder instalasi Windows, `/usr/bin` pada
+/// deb/rpm/AppImage, `Contents/MacOS` pada .app), direktorinya ditempel di
+/// awal `PATH` proses ini sehingga pemanggilan `yt-dlp` di grabber otomatis
+/// memakai bundel — tanpa Python/pip dan tanpa konfigurasi. Variabel
+/// `KILATDM_YTDLP` ikut diisi agar resolusi berlapis engine memakai jalur
+/// yang sama. Bila tidak ada bundel (engine dari source), `PATH` dibiarkan.
+///
+/// Harus dipanggil di awal `main()`, sebelum thread engine dimulai — saat
+/// proses masih satu thread, mengubah lingkungan proses adalah aman.
+fn activate_bundled_ytdlp() {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.to_path_buf()));
+    // Kandidat bundel saja (tanpa custom & PATH) — resolusi berlapis engine;
+    // bundel unix yang kehilangan bit eksekusi ikut dipulihkan.
+    let cands = ytdlp_candidates(None, "", exe_dir.as_deref());
+    let Some(bin) = resolve_yt_dlp_from(&cands) else {
+        return;
+    };
+    let Some(dir) = bin.parent() else { return };
+    let sep = if cfg!(windows) { ';' } else { ':' };
+    let old = std::env::var("PATH").unwrap_or_default();
+    let sudah_ada = old.split(sep).any(|p| std::path::Path::new(p) == dir);
+    if !sudah_ada {
+        std::env::set_var("PATH", format!("{}{sep}{}", dir.display(), old));
+    }
+    std::env::set_var(YTDLP_ENV, &bin);
+    eprintln!("[kilatdm] yt-dlp bundel aktif: {}", bin.display());
+}
+
 fn main() {
+    // Aktifkan yt-dlp bundel (bila ada) sebelum thread engine berjalan.
+    activate_bundled_ytdlp();
     let eng = Engine::new(std::path::PathBuf::from("storage"), false);
     tauri::async_runtime::spawn(async move {
         if let Err(e) = kilatdm::server::run(eng, PORT).await {
