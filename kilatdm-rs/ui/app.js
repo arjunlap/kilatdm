@@ -136,7 +136,7 @@ const ICON_PATHS = {
   database:
     '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/><path d="M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>',
   settings:
-    '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   pause:
@@ -224,6 +224,40 @@ const LIMIT_PRESETS = [
 
 const $ = (id) => document.getElementById(id);
 
+/* ============ jembatan shell desktop (Tauri) ============ */
+
+// Di dalam shell desktop, window.__TAURI__ tersedia (withGlobalTauri) dan
+// capability `main` memberi akses IPC untuk origin UI engine. Di browser
+// biasa jembatan ini tidak aktif — unduhan ala browser tetap berlaku.
+const shellInvoke = globalThis.__TAURI__?.core?.invoke ?? null;
+
+function openExternal(url) {
+  if (!shellInvoke) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  shellInvoke('open_external', { url }).catch((e) =>
+    toast(`Gagal membuka browser: ${e}`, 'error')
+  );
+}
+
+async function saveViaShell(link, id, filename) {
+  if (link.dataset.busy) return; // simpanan sedang berjalan
+  link.dataset.busy = '1';
+  const label = link.textContent;
+  link.textContent = 'Menyimpan…';
+  try {
+    const r = await shellInvoke('save_file_as', { id, filename });
+    if (r?.saved) toast(`Tersimpan ke ${r.path}`, 'success');
+    // r.cancelled → pengguna membatalkan dialog; tidak ada pesan.
+  } catch (e) {
+    toast(`Gagal menyimpan: ${e}`, 'error');
+  } finally {
+    link.textContent = label;
+    delete link.dataset.busy;
+  }
+}
+
 /* ============ toast ============ */
 
 function toast(msg, kind = 'info') {
@@ -303,7 +337,7 @@ function renderNav() {
     );
   }
   $('nav').innerHTML = parts.join('');
-    nav.querySelectorAll('[data-filter]').forEach((btn) => {
+  $('nav').querySelectorAll('[data-filter]').forEach((btn) => {
     btn.onclick = () => {
       const kind = btn.dataset.filter;
       filter = kind === 'all'
@@ -638,7 +672,12 @@ function taskCard(t) {
 
 function detailHtml(t, segCells = '') {
   const rows = [];
-  rows.push(['URL', esc(t.url)]);
+  // URL jadi tautan yang dapat diklik — di shell desktop dibuka di browser
+  // sistem (lihat delegasi klik pada init), di browser biasa tab baru.
+  rows.push([
+    'URL',
+    `<a class="ext-link" href="${esc(t.url)}" target="_blank" rel="noopener noreferrer" title="Buka di browser">${esc(t.url)}</a>`,
+  ]);
   if (t.mirrors?.length) rows.push(['Mirror', esc(t.mirrors.join('  ·  '))]);
   if (t.scheduledAt) rows.push(['Jadwal', formatDateTime(t.scheduledAt)]);
   rows.push(['Dibuat', formatDateTime(t.createdAt)]);
@@ -1221,6 +1260,54 @@ function init() {
     renderDashboard();
     renderList();
   });
+
+  // Delegasi klik di level dokumen: panel detail dirender ulang terus-menerus,
+  // jadi pendengar dipasang sekali dan tetap berlaku untuk render berikutnya.
+  document.addEventListener('click', (e) => {
+    const save = e.target.closest?.('a.btn-save');
+    if (save && shellInvoke) {
+      // Shell desktop → dialog simpan native; alih-alih unduhan ala browser.
+      e.preventDefault();
+      const m = (save.getAttribute('href') || '').match(/\/api\/files\/([^/?#]+)/);
+      if (m)
+        void saveViaShell(
+          save,
+          decodeURIComponent(m[1]),
+          save.getAttribute('download') || 'unduhan'
+        );
+      return;
+    }
+    const ext = e.target.closest?.('a.ext-link');
+    if (ext && shellInvoke) {
+      // Tautan eksternal → browser sistem, jangan webview baru.
+      e.preventDefault();
+      openExternal(ext.href);
+    }
+  });
+  // Klik tengah pada tautan eksternal juga ke browser sistem.
+  document.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const ext = e.target.closest?.('a.ext-link');
+    if (ext && shellInvoke) {
+      e.preventDefault();
+      openExternal(ext.href);
+    }
+  });
+  // window.open dari kode UI dialihkan ke browser sistem saat di shell.
+  if (shellInvoke) {
+    const passthrough = window.open.bind(window);
+    window.open = (url, target, features) => {
+      const u = String(url ?? '');
+      if (
+        (target === undefined || target === '_blank') &&
+        (u.startsWith('http://') || u.startsWith('https://'))
+      ) {
+        openExternal(u);
+        return null;
+      }
+      return passthrough(url, target, features);
+    };
+  }
 
   void poll();
   setInterval(renderList, 1000); // refresh durasi/ETA tiap detik
