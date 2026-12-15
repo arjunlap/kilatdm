@@ -303,13 +303,14 @@ function renderNav() {
     );
   }
   $('nav').innerHTML = parts.join('');
-  nav.querySelectorAll('[data-filter]').forEach((btn) => {
+    nav.querySelectorAll('[data-filter]').forEach((btn) => {
     btn.onclick = () => {
       const kind = btn.dataset.filter;
       filter = kind === 'all'
         ? { kind: 'all' }
         : { kind, key: btn.dataset.key };
       $('sidebar').classList.remove('open');
+      $('scrim').classList.remove('show');
       renderNav();
       renderList();
     };
@@ -1207,9 +1208,14 @@ function init() {
   );
   $('btn-settings').addEventListener('click', openSettings);
   $('btn-add').addEventListener('click', openAdd);
-  $('btn-menu').addEventListener('click', () =>
-    $('sidebar').classList.toggle('open')
-  );
+  $('btn-menu').addEventListener('click', () => {
+    const open = $('sidebar').classList.toggle('open');
+    $('scrim').classList.toggle('show', open);
+  });
+  $('scrim').addEventListener('click', () => {
+    $('sidebar').classList.remove('open');
+    $('scrim').classList.remove('show');
+  });
   $('q').addEventListener('input', (e) => {
     query = e.target.value;
     renderDashboard();

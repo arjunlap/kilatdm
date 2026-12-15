@@ -6,7 +6,7 @@ Node — kini termasuk **UI dashboard tersemat** (v2.1), **grabber media**
 (v2.2), **penyajian berkas hasil unduhan** (v2.3), dan **bundling installer
 otomatis 3 platform via CI** (Tauri).
 
-Versi: `2.0.0-beta.0` · Lisensi: MIT · Rust stable ≥ 1.85
+Versi: `2.0.0-beta.1` · Lisensi: MIT · Rust stable ≥ 1.85
 
 ## Status porting
 
@@ -35,6 +35,7 @@ Versi: `2.0.0-beta.0` · Lisensi: MIT · Rust stable ≥ 1.85
 | **v2.2:** YouTube via **yt-dlp eksternal** (format progresif/adaptif, ukuran & kualitas) | ✅ |
 | **v2.3:** Penyajian berkas hasil unduhan (`/api/files/{id}` — Range 206/416, lanjut & preview media) + tombol "Simpan file" di UI | ✅ |
 | **v2.3:** "Selesai hari ini" pakai zona waktu lokal (chrono::Local) | ✅ |
+| **v2.3.1:** UI responsif ponsel & tablet (topbar, sidebar + scrim, dialog, toast, anti-zoom iOS — terverifikasi 320/375/768 px tanpa overflow) | ✅ |
 | Shell desktop (Tauri menggantikan Electron) | 🧩 UI berjalan di jendela Tauri; installer 3 platform dibangun otomatis CI — penandatanganan menyusul |
 | Build CI 3 platform | ✅ |
 

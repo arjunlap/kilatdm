@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0.0-beta.1 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
+
+Langkah v2.3.1 — **perbaikan bug desain mobile** (10 perbaikan, diverifikasi
+headless browser pada viewport 320/375/768 px — nol overflow horizontal):
+
+- **Topbar tak meluber lagi** — `.search` dan input pencarian kini boleh
+  menyusut (`min-width: 0`); sebelumnya input memegang lebar intrinsiknya
+  sehingga topbar 375 px terdorong keluar layar.
+- **Tombol "Unduhan Baru" ikon saja** pada ≤620 px (label disembunyikan,
+  `aria-label` tetap) — mengembalikan ruang pencarian di ponsel.
+- **Sidebar ponsel punya backdrop** — scrim menggelap di belakang menu dan
+  **klik di luar menutupnya** (sebelumnya hanya tombol menu yang bisa tutup).
+- **Toast tak keluar viewport** — `max-width: min(380px, calc(100vw - 40px))`
+  + pada ≤480 px memenuhi lebar dengan margin 12 px.
+- **Kartu statistik** ≤620 px kini 2 kolom `auto-fit` (sebelumnya 1 kolom
+  panjang yang memaksa banyak gulir).
+- **Anti auto-zoom iOS Safari** — input di ≤620 px memakai 16 px (font <16 px
+  memicu zoom paksa saat fokus).
+- **`100dvh`** pada `.app` dan dialog — tinggi akurat saat address bar
+  mobile menyusut/muncul (fallback `100vh` dipertahankan).
+- **Dialog** — footer tombol boleh melipat (`flex-wrap`) dan padding
+  16 px di ≤480 px; label detail 108→84 px di ponsel.
+- **Umpan balik sentuh** — tanpa kilat biru `-webkit-tap-highlight-color`,
+  kartu task bereaksi saat disentuh (`:active`).
+- Task card lebih rapat di ≤480 px (padding & ikon menyusut).
+- Footer sidebar kini menampilkan versi lengkap (`v2.0.0-beta.1`).
+
 ## 2.0.0-beta.0 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
 Langkah v2.3 — **simpan berkas hasil unduhan + bundling installer → beta pertama**:
