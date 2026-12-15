@@ -151,9 +151,13 @@ mod tests {
     #[test]
     fn kandidat_custom_di_awal_dan_lengkap() {
         let name = ytdlp_binary_name();
+        // PATH contoh memakai pemisah sesuai platform (':' di unix, ';'
+        // di Windows) — sebelumnya selalu ':' sehingga pemindaian PATH di
+        // Windows menghasilkan satu direktori dan assertion PATH gagal.
+        let sep = if cfg!(windows) { ';' } else { ':' };
         let c = ytdlp_candidates(
             Some("/opt/yt-dlp-custom"),
-            "/usr/bin:/bin",
+            &format!("/usr/bin{sep}/bin"),
             Some(Path::new("/app")),
         );
         assert_eq!(c[0], PathBuf::from("/opt/yt-dlp-custom"));
