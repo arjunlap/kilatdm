@@ -25,12 +25,15 @@ native** (issue #1):
 - **Instansi tunggal** — peluncuran kedua tidak lagi membuat jendela baru;
   jendela yang sudah ada dihadirkan (unminimize + fokus) via plugin
   single-instance Tauri.
+- **Mengingat ukuran/posisi jendela** — plugin window-state Tauri menyimpan
+  ukuran, posisi, dan status maksimisasi jendela saat aplikasi keluar, lalu
+  memulihkannya saat dibuka lagi (file `.window-state.json` di direktori
+  konfigurasi aplikasi). Butir opsional issue #1 kini lengkap; seluruh
+  siklusnya berjalan di sisi Rust sehingga tidak butuh permission IPC baru.
 - **Akses IPC untuk UI engine** — capability `main` baru memberi izin IPC
   untuk origin `http://127.0.0.1:3010` (UI dilayani engine, bukan berkas
   bundel) dan `withGlobalTauri` diaktifkan, sehingga UI dapat memanggil
   perintah shell di atas.
-- Mengingat ukuran/posisi jendela ditunda (opsional issue #1) — menyusul
-  langkah berikutnya.
 - Test: +2 unit validasi ID tugas dan +1 integrasi end-to-end streaming
   simpan ke berkas (200 byte-identik, ID tak sah, 404, demo 400) —
   **13 unit + 8 integrasi**.

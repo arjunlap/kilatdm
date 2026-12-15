@@ -9,7 +9,9 @@
 // - "Simpan file…" memakai dialog simpan native OS lalu menulis berkas
 //   secara streaming dari endpoint engine (perintah `save_file_as`,
 //   plugin dialog + modul `files` engine);
-// - instansi tunggal: peluncuran kedua menghadirkan jendela yang sudah ada.
+// - instansi tunggal: peluncuran kedua menghadirkan jendela yang sudah ada;
+// - ukuran/posisi/status maksimisasi jendela diingat antar sesi
+//   (plugin window-state).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use kilatdm::engine::Engine;
@@ -118,6 +120,11 @@ fn main() {
                 let _ = win.set_focus();
             }
         }))
+        // Ukuran/posisi/status maksimisasi jendela tersimpan saat aplikasi
+        // keluar dan dipulihkan saat dibuka lagi (file .window-state.json
+        // di direktori konfigurasi aplikasi); tidak butuh permission IPC
+        // karena seluruh siklusnya berjalan di sisi Rust.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![open_external, save_file_as])
