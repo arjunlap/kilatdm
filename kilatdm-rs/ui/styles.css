@@ -1129,6 +1129,17 @@ select {
   text-decoration: underline;
 }
 
+/* Tautan URL eksternal di panel detail — di shell dibuka ke browser sistem */
+.ext-link {
+  color: var(--accent);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.ext-link:hover {
+  text-decoration: underline;
+}
+
 .btn-secondary {
   display: inline-flex;
   align-items: center;
