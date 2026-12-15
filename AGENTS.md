@@ -10,7 +10,7 @@ Ada dua jalur paralel:
 
 | Jalur | Lokasi | Stack | Status |
 |---|---|---|---|
-| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.0-beta.3` selesai di `main` (CI hijau) — tinggal push tag oleh pemilik; terakhir rilis `beta.1`. Semua pekerjaan baru di sini |
+| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.0` **stable** dirilis (installer 3 platform tayang di Releases; sebelumnya beta.1→beta.3). Semua pekerjaan baru di sini |
 | v1 (legacy) | root (`app/`, `components/`, `lib/`) + `desktop/` (Electron) | Next.js 16 + React 19 + Electron 33 | Beku di `1.1.0`; hanya referensi/paritas — jangan tambah fitur |
 
 Engine v2 melayani UI dan HTTP API di `http://127.0.0.1:3010`; shell Tauri menunggu port itu
@@ -84,10 +84,10 @@ Ambil tugas dari atas ke bawah di issue terbuka; tiap issue ditulis self-contain
 
 - #1 — **beta.2**: perilaku shell desktop (tautan eksternal → browser sistem, dialog simpan
   native) — ✅ selesai di `main` (9470305b..02ac6534; + window-state; masuk rilis beta.3)
-- #2 — **beta.3**: bundling `yt-dlp` di installer — ✅ selesai di `main` (0b9c3416..ad4b003e,
+- #2 — **beta.3**: bundling `yt-dlp` di installer — ✅ selesai & dirilis (tag `v2.0.0-beta.3`, release tayang dengan 5 installer; perbaikan path `beforeBuildCommand` di `7933a0f`)
   CI hijau; resolusi berlapis + `externalBin` + `beforeBuildCommand`) — **tinggal push tag
   `v2.0.0-beta.3` oleh pemilik** (tag `beta.2` tidak diperlukan — isinya ikut beta.3)
-- #3 — **2.0.0-stable**: penandatanganan paket (kredensial milik pemilik; agent siapkan plumbing)
+- #3 — **2.0.0-stable**: ✅ dirilis tanpa tanda tangan (tag `v2.0.0`, badge Latest berpindah ke v2.0.0). Penandatanganan paket menyusul sebagai lanjutan (kredensial milik pemilik; agent siapkan plumbing)
 
 ## Batasan
 

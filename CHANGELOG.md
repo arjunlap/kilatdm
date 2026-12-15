@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.0.0 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
+
+Rilis stabil pertama jalur v2 — gabungan seluruh langkah beta.1–beta.3:
+
+- **Engine Rust murni** — unduhan multi-koneksi adaptif, rotasi mirror,
+  penjadwal (`scheduledAt`), aturan per-situs (UA/Referer/header ekstra/
+  maks koneksi per host), diagnosa kegagalan berbahasa Indonesia dengan
+  saran konkret.
+- **Grabber media** — X/Twitter (syndication CDN + cadangan fxtwitter),
+  TikTok (API mobile + cadangan tikwm), HTML umum (og:*/JSON-LD/pemindaian
+  tautan), URL langsung, dan YouTube via `yt-dlp` yang kini **dibundel di
+  semua installer** (pin 2026.12.12, verifikasi SHA-256 terhadap checksum
+  resmi) — YouTube langsung jalan tanpa instalasi manual.
+- **Shell desktop Tauri v2** — tautan eksternal membuka browser sistem,
+  dialog simpan native, window-state, aktivasi otomatis bundel yt-dlp via
+  PATH; UI dashboard tersemat di `http://127.0.0.1:3010` (tema gelap/
+  terang, responsif mobile), penyajian berkas hasil unduhan dengan HTTP
+  Range, backup/import setelan.
+- **Perbaikan build release** — path `beforeBuildCommand` relatif ke root
+  frontend (`node src-tauri/scripts/fetch-ytdlp.mjs`) membetulkan kegagalan
+  bundling linux pada beta.3; prerelease workflow kini kondisional — tag
+  stabil `vX.Y.Z` memakai rilis biasa sehingga badge Latest berpindah ke
+  v2.0.0.
+- **Versi diserempakkan** `2.0.0` di engine (`Cargo.toml` + `Cargo.lock`)
+  dan shell (`Cargo.toml` + `tauri.conf.json`). Installer tanpa tanda
+  tangan (SmartScreen/Gatekeeper: More info → Run anyway); penandatanganan
+  menyusul saat kredensial tersedia. Test: 20 unit + 8 integrasi, hijau di
+  3 OS.
+
 ## 2.0.0-beta.3 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
 Langkah v2.5 — **bundling yt-dlp di shell desktop** (issue #2):

@@ -6,7 +6,7 @@ Node — kini termasuk **UI dashboard tersemat** (v2.1), **grabber media**
 (v2.2), **penyajian berkas hasil unduhan** (v2.3), **perilaku shell desktop**
 (v2.4), dan **bundling installer otomatis 3 platform via CI** (Tauri).
 
-Versi: `2.0.0-beta.3` · Lisensi: MIT · Rust stable ≥ 1.85
+Versi: `2.0.0` · Lisensi: MIT · Rust stable ≥ 1.85
 
 ## yt-dlp — deteksi YouTube
 
