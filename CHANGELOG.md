@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.0.0-beta.2 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
+
+Langkah v2.4 — **perilaku shell desktop: tautan eksternal + dialog simpan
+native** (issue #1):
+
+- **Tautan eksternal kini membuka browser sistem** — URL di panel detail task
+  menjadi tautan yang dapat diklik; di shell desktop, klik (termasuk klik
+  tengah) dan panggilan `window.open` dialihkan ke perintah shell
+  `open_external` yang membuka browser bawaan OS via plugin opener Tauri.
+  Hanya skema http/https yang diizinkan; di browser biasa perilaku tidak
+  berubah (tetap tab baru).
+- **"Simpan file…" memakai dialog simpan native OS** — perintah shell baru
+  `save_file_as`: membuka dialog simpan (plugin dialog Tauri), lalu menulis
+  isi `GET /api/files/{id}` ke berkas tujuan secara streaming — potongan
+  demi potongan, tidak memuat seluruh berkas ke memori. Dialog dibatalkan →
+  tanpa aksi; gagal → toast diagnosa. Di browser biasa, tautan unduh ala
+  browser tetap dipakai.
+- **Modul `files` baru di engine** — `save_endpoint_to_path()`: mengunduh
+  endpoint `/api/files/{id}` ke berkas lokal, menulis bertahap, menghapus
+  berkas parsial bila gagal di tengah, dan mengangkat pesan diagnosa server
+  (JSON `{"error": …}`, bahasa Indonesia). Shell tidak menambah dependensi
+  jaringan sendiri.
+- **Instansi tunggal** — peluncuran kedua tidak lagi membuat jendela baru;
+  jendela yang sudah ada dihadirkan (unminimize + fokus) via plugin
+  single-instance Tauri.
+- **Akses IPC untuk UI engine** — capability `main` baru memberi izin IPC
+  untuk origin `http://127.0.0.1:3010` (UI dilayani engine, bukan berkas
+  bundel) dan `withGlobalTauri` diaktifkan, sehingga UI dapat memanggil
+  perintah shell di atas.
+- Mengingat ukuran/posisi jendela ditunda (opsional issue #1) — menyusul
+  langkah berikutnya.
+- Test: +2 unit validasi ID tugas dan +1 integrasi end-to-end streaming
+  simpan ke berkas (200 byte-identik, ID tak sah, 404, demo 400) —
+  **13 unit + 8 integrasi**.
+
 ## 2.0.0-beta.1 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
 Langkah v2.3.1 — **perbaikan bug desain mobile** (10 perbaikan, diverifikasi

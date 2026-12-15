@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Jendela utama memuat UI dashboard dari engine lokal (http://127.0.0.1:3010), bukan berkas bundel — beri akses IPC untuk origin engine agar perintah shell (dialog simpan native, pembuka tautan eksternal) dapat dipanggil dari UI.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:3010", "http://127.0.0.1:3010/*"]
+  },
+  "permissions": ["core:default"]
+}
