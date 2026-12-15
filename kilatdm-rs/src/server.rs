@@ -7,18 +7,22 @@
 //! UI dashboard tersemat dilayani dari / (v2.1); CORS longgar agar UI React
 //! versi lama tetap bisa menunjuk server ini di dev.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
+use axum::body::Body;
 use axum::extract::{Path as AxPath, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router, response::IntoResponse};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, SeekFrom};
+use tokio_util::io::ReaderStream;
 use tower_http::cors::CorsLayer;
 
 use crate::engine::Engine;
-use crate::grabber::{self, GrabResult};
+use crate::grabber::{self, GrabResult, urlencode};
 use crate::types::{Settings, SettingsPatch, TasksPayload};
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
@@ -47,6 +51,7 @@ pub fn app(eng: Arc<Engine>) -> Router {
         .route("/api/demo", post(demo_post))
         .route("/api/backup", get(backup_get).post(backup_post))
         .route("/api/grab", post(grab_post))
+        .route("/api/files/{id}", get(files_get))
         .route("/", get(index_get))
         .route("/styles.css", get(css_get))
         .route("/app.js", get(js_get))
@@ -137,6 +142,143 @@ async fn grab_post(
                 },
                 m,
             ))
+        }
+    }
+}
+
+/* ------- penyajian berkas hasil unduhan (port /api/files v1) ------- */
+
+enum RangeParse {
+    None,
+    Ignored,
+    Range(u64, u64),
+    Unsatisfiable,
+}
+
+/// Parsing header Range (satu rentang saja) — port parseRange v1:
+/// multi-range/unit lain → sajikan file penuh; di luar ukuran → 416.
+fn parse_range(header: Option<&str>, size: u64) -> RangeParse {
+    static RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^(\d*)-(\d*)$").unwrap());
+    let Some(h) = header else {
+        return RangeParse::None;
+    };
+    let h = h.trim();
+    if !h.to_lowercase().starts_with("bytes=") {
+        return RangeParse::Ignored;
+    }
+    let part = &h[6..];
+    if part.contains(',') {
+        return RangeParse::Ignored;
+    }
+    let Some(m) = RE.captures(part) else {
+        return RangeParse::Ignored;
+    };
+    let s = m.get(1).map(|x| x.as_str()).unwrap_or("");
+    let e = m.get(2).map(|x| x.as_str()).unwrap_or("");
+    if s.is_empty() && e.is_empty() {
+        return RangeParse::Ignored;
+    }
+    if size == 0 {
+        return RangeParse::Unsatisfiable;
+    }
+    if s.is_empty() {
+        // suffix: N byte terakhir (bytes=-500)
+        let n: u64 = e.parse().unwrap_or(0);
+        if n == 0 {
+            return RangeParse::Unsatisfiable;
+        }
+        return RangeParse::Range(size.saturating_sub(n), size - 1);
+    }
+    let start: u64 = s.parse().unwrap_or(0);
+    let end: u64 = match e.parse::<u64>().ok() {
+        Some(v) => v.min(size - 1),
+        None => size - 1,
+    };
+    if start >= size || start > end {
+        return RangeParse::Unsatisfiable;
+    }
+    RangeParse::Range(start, end)
+}
+
+fn file_response(
+    status: StatusCode,
+    filename: &str,
+    extra: Vec<(&'static str, String)>,
+    body: Body,
+) -> Response {
+    let mut rb = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename*=UTF-8''{}", urlencode(filename)),
+        )
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CACHE_CONTROL, "no-store");
+    for (k, v) in extra {
+        rb = rb.header(k, v);
+    }
+    rb.body(body).unwrap()
+}
+
+/// GET /api/files/{id} — simpan berkas hasil unduhan dengan dukungan
+/// Range (206/416) agar browser bisa melanjutkan/memutar media; kontrak
+/// status sama dengan v1: 404/400/409/416/206/200.
+async fn files_get(
+    State(eng): State<Arc<Engine>>,
+    AxPath(id): AxPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (path, filename) = match eng.file_entry(&id) {
+        Ok(v) => v,
+        Err((code, msg)) => {
+            let status = StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_REQUEST);
+            return err_pair(status, msg).into_response();
+        }
+    };
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let mut file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(_) => {
+            return err_pair(
+                StatusCode::NOT_FOUND,
+                "File tidak ditemukan di penyimpanan".into(),
+            )
+            .into_response()
+        }
+    };
+    match parse_range(headers.get(header::RANGE).and_then(|v| v.to_str().ok()), size) {
+        RangeParse::Unsatisfiable => Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(header::CONTENT_RANGE, format!("bytes */{size}"))
+            .body(Body::from("Rentang Range tidak memenuhi ukuran file"))
+            .unwrap(),
+        RangeParse::Range(s, e) => {
+            if file.seek(SeekFrom::Start(s)).await.is_err() {
+                return err_pair(StatusCode::NOT_FOUND, "File tidak dapat dibaca".into())
+                    .into_response();
+            }
+            let len = e - s + 1;
+            let body = Body::from_stream(ReaderStream::with_capacity(file.take(len), 65_536));
+            file_response(
+                StatusCode::PARTIAL_CONTENT,
+                &filename,
+                vec![
+                    ("content-range", format!("bytes {s}-{e}/{size}")),
+                    ("content-length", len.to_string()),
+                ],
+                body,
+            )
+        }
+        _ => {
+            let body = Body::from_stream(ReaderStream::with_capacity(file, 65_536));
+            file_response(
+                StatusCode::OK,
+                &filename,
+                vec![("content-length", size.to_string())],
+                body,
+            )
         }
     }
 }

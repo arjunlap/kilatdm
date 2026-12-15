@@ -371,3 +371,103 @@ async fn grab_direct_and_html() {
     let t = wait_status(&eng, &id, &[TaskStatus::Completed], 30).await;
     assert_eq!(t.received_bytes, 64_000.0);
 }
+
+/// GET /api/files/{id} — kontrak v1: 200 penuh, 206 rentang (termasuk
+/// suffix bytes=-N), 416 di luar ukuran, 400 untuk demo, 404 tak dikenal.
+#[tokio::test]
+async fn files_endpoint_serving() {
+    let eng = Engine::new(temp_dir("files"), true); // allow_private → loopback
+    let addr = spawn_grab_server(8_000).await;
+    let base = format!("http://{addr}");
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = listener.local_addr().unwrap();
+    let eng2 = Arc::clone(&eng);
+    tokio::spawn(async move {
+        axum::serve(listener, kilatdm::server::app(eng2)).await.unwrap();
+    });
+    let api_base = format!("http://{api}");
+    let client = reqwest::Client::new();
+
+    // unduh berkas nyata sampai selesai
+    let add = client
+        .post(format!("{api_base}/api/tasks"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(format!(r#"{{"url":"{base}/klip.mp4"}}"#))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(add.status(), StatusCode::OK);
+    let id = serde_json::from_str::<serde_json::Value>(&add.text().await.unwrap()).unwrap()
+        ["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_status(&eng, &id, &[TaskStatus::Completed], 30).await;
+
+    let expect: Vec<u8> = (0..8_000).map(|i| (i % 253) as u8).collect();
+
+    // 1) 200 penuh — isi identik
+    let full = client
+        .get(format!("{api_base}/api/files/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(full.status(), StatusCode::OK);
+    assert_eq!(full.headers()["content-length"].to_str().unwrap(), "8000");
+    assert_eq!(full.bytes().await.unwrap().to_vec(), expect, "isi berkas");
+
+    // 2) 206 rentang tengah
+    let part = client
+        .get(format!("{api_base}/api/files/{id}"))
+        .header(header::RANGE, "bytes=100-199")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        part.headers()["content-range"].to_str().unwrap(),
+        "bytes 100-199/8000"
+    );
+    let b = part.bytes().await.unwrap();
+    assert_eq!(b.len(), 100);
+    assert_eq!(b.to_vec(), expect[100..200].to_vec());
+
+    // 3) 206 suffix (bytes=-50 → 50 byte terakhir)
+    let sfx = client
+        .get(format!("{api_base}/api/files/{id}"))
+        .header(header::RANGE, "bytes=-50")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sfx.status(), StatusCode::PARTIAL_CONTENT);
+    let b = sfx.bytes().await.unwrap();
+    assert_eq!(b.len(), 50);
+    assert_eq!(b.to_vec(), expect[7950..8000].to_vec());
+
+    // 4) 416 di luar ukuran berkas
+    let bad = client
+        .get(format!("{api_base}/api/files/{id}"))
+        .header(header::RANGE, "bytes=999999-")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    // 5) demo → 400 (tidak memiliki berkas asli)
+    let demo = eng.add_demo(1.0, None).unwrap();
+    let dr = client
+        .get(format!("{api_base}/api/files/{}", demo.id))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dr.status(), StatusCode::BAD_REQUEST);
+
+    // 6) id tak dikenal → 404
+    let nf = client
+        .get(format!("{api_base}/api/files/tidak-ada"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nf.status(), StatusCode::NOT_FOUND);
+}

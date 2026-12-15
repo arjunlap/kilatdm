@@ -233,6 +233,39 @@ impl Engine {
         self.tasks.read().unwrap().get(id).cloned()
     }
 
+    /// Berkas hasil unduhan untuk penyajian `/api/files/{id}` (port
+    /// `app/api/files/[id]/route.ts` v1): 404 tak ditemukan/berkas hilang,
+    /// 400 demo atau path tak sah, 409 belum selesai.
+    pub fn file_entry(&self, id: &str) -> Result<(PathBuf, String), (u16, String)> {
+        let Some(arc) = self.task_arc(id) else {
+            return Err((404, "Unduhan tidak ditemukan".into()));
+        };
+        let (path, fname) = {
+            let g = arc.lock().unwrap();
+            if g.demo {
+                return Err((400, "Unduhan demo tidak memiliki file asli".into()));
+            }
+            if g.status != TaskStatus::Completed {
+                return Err((409, "File belum selesai diunduh".into()));
+            }
+            let p = g
+                .file_path
+                .clone()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| downloads_dir(&self.data_dir).join(&g.filename));
+            (p, g.filename.clone())
+        };
+        // penahanan path: berkas harus tetap di dalam folder downloads
+        let base = downloads_dir(&self.data_dir);
+        if !path.starts_with(&base) {
+            return Err((400, "Path file tidak sah".into()));
+        }
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => Ok((path, fname)),
+            _ => Err((404, "File tidak ditemukan di penyimpanan".into())),
+        }
+    }
+
     // ---------- persistensi ----------
 
     fn load_persisted(&self) {
@@ -1128,8 +1161,16 @@ impl Engine {
     }
 
     pub fn totals(&self) -> Totals {
-        // awal hari UTC — penyederhanaan v2 alpha (versi TS memakai lokal)
-        let start_of_day = (now_ms() / 86_400_000.0).floor() * 86_400_000.0;
+        // awal hari ZONA WAKTU LOKAL (meniru setHours(0,0,0,0) engine TS v1)
+        let start_of_day = {
+            use chrono::TimeZone;
+            chrono::Local::now()
+                .date_naive()
+                .and_hms_opt(0, 0, 0)
+                .and_then(|dt| chrono::Local.from_local_datetime(&dt).single())
+                .map(|dt| dt.timestamp_millis() as f64)
+                .unwrap_or_else(|| (now_ms() / 86_400_000.0).floor() * 86_400_000.0)
+        };
         let mut v = Totals {
             active: 0,
             queued: 0,

@@ -1,11 +1,12 @@
-# KilatDM v2 — engine Rust murni (alpha)
+# KilatDM v2 — engine Rust murni (beta)
 
 Fondasi **KilatDM v2**: inti download manager yang ditulis ulang dari
 TypeScript ke **Rust murni** (tokio + reqwest/rustls + axum), tanpa runtime
-Node — kini termasuk **UI dashboard tersemat** (v2.1): dashboard vanilla JS
-di `ui/` yang dilayani langsung oleh engine di `/` dan dimuat jendela Tauri.
+Node — kini termasuk **UI dashboard tersemat** (v2.1), **grabber media**
+(v2.2), **penyajian berkas hasil unduhan** (v2.3), dan **bundling installer
+otomatis 3 platform via CI** (Tauri).
 
-Versi: `2.0.0-alpha.3` · Lisensi: MIT · Rust stable ≥ 1.85
+Versi: `2.0.0-beta.0` · Lisensi: MIT · Rust stable ≥ 1.85
 
 ## Status porting
 
@@ -32,7 +33,9 @@ Versi: `2.0.0-alpha.3` · Lisensi: MIT · Rust stable ≥ 1.85
 | **v2.1:** UI dilayani engine (`/`, `/styles.css`, `/app.js` — `include_str!`) + shell Tauri menunggu server siap | ✅ |
 | **v2.2:** Grabber media — X/Twitter (syndication + vmap + fxtwitter), TikTok (API mobile + tikwm), HTML umum (og:video, tag media, JSON-LD), URL langsung | ✅ |
 | **v2.2:** YouTube via **yt-dlp eksternal** (format progresif/adaptif, ukuran & kualitas) | ✅ |
-| Shell desktop (Tauri menggantikan Electron) | 🧩 UI tersemat berjalan di jendela Tauri; set ikon lengkap (ico/icns/png) siap — installer menyusul |
+| **v2.3:** Penyajian berkas hasil unduhan (`/api/files/{id}` — Range 206/416, lanjut & preview media) + tombol "Simpan file" di UI | ✅ |
+| **v2.3:** "Selesai hari ini" pakai zona waktu lokal (chrono::Local) | ✅ |
+| Shell desktop (Tauri menggantikan Electron) | 🧩 UI berjalan di jendela Tauri; installer 3 platform dibangun otomatis CI — penandatanganan menyusul |
 | Build CI 3 platform | ✅ |
 
 ## Bangun & jalankan
@@ -47,9 +50,10 @@ cargo build --release
 ./target/release/kilatdm list --data storage
 ```
 
-Uji: `cargo test` — 11 unit + 6 integrasi (loopback penuh, tanpa jaringan;
-termasuk serving UI tersemat, siklus API demo → pause → hapus, dan grabber:
-berkas langsung + halaman HTML → unduh opsi hasil deteksi).
+Uji: `cargo test` — 11 unit + 7 integrasi (loopback penuh, tanpa jaringan;
+termasuk serving UI tersemat, siklus API demo → pause → hapus, grabber
+(direct + HTML → unduh opsi hasil deteksi), dan `/api/files/{id}` — 200/206/
+416/400/404 dengan isi byte-identik).
 
 ## API (kontrak identik dengan v1 TS)
 
@@ -63,6 +67,7 @@ berkas langsung + halaman HTML → unduh opsi hasil deteksi).
 | `/api/demo` | POST | `{sizeMB, name?}` |
 | `/api/backup` | GET/POST | ekspor/impor setelan + daftar (baru) |
 | `/api/grab` | POST | `{url}` → `{source, title?, pageUrl, items[], notes[]}`; upstream gagal → 502 |
+| `/api/files/{id}` | GET | berkas hasil unduhan (streaming, Range → 206/416); demo → 400 |
 | `/`, `/styles.css`, `/app.js` | GET | UI dashboard tersemat (vanilla JS) |
 
 Field baru yang ditambahkan ke `task` (additive, UI lama mengabaikannya):
@@ -73,7 +78,8 @@ Field baru yang ditambahkan ke `task` (additive, UI lama mengabaikannya):
 ```
 src/
   main.rs       CLI (serve / add / list)
-  server.rs     axum — kontrak API v1 + /api/backup, CORS longgar
+  server.rs     axum — kontrak API v1 + /api/backup + /api/grab + /api/files,
+                CORS longgar
   engine.rs     antrean, penjadwal, sampling/watchdog tick, persistensi,
                 transisi status, nama berkas, backup
   pool.rs       pool koneksi adaptif per segmen, retry, redirect manual
@@ -110,5 +116,10 @@ Binari release: ±7,2 MB (installer Electron v1: ±85 MB).
 3. ✅ **Grabber media (v2.2)** — X/Twitter, TikTok, HTML umum, URL langsung
    di Rust murni; YouTube via yt-dlp eksternal; tombol Deteksi + auto-detect
    saat menempel URL di dialog Unduhan Baru.
-4. **Bundling Tauri** — installer per platform + penandatanganan
-   (set ikon ico/icns/png sudah lengkap).
+4. ✅ **Penyajian berkas + bundling (v2.3, beta pertama)** —
+   `/api/files/{id}` (Range 206/416) + tombol "Simpan file"; workflow
+   **Release Desktop v2 (Tauri)** menghasilkan installer .exe/.msi,
+   AppImage/.deb/.rpm, dan .dmg otomatis + GitHub Release saat push tag.
+5. **Pasca-beta** — perilaku shell desktop (buka tautan eksternal di browser,
+   dialog simpan native Tauri), bundling biner `yt-dlp` ke installer, dan
+   penandatanganan paket.

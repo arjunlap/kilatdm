@@ -650,7 +650,8 @@ function detailHtml(t, segCells = '') {
   if (t.fileExists && !t.demo)
     rows.push([
       'File',
-      `tersimpan di storage/downloads/${esc(t.filename)}`,
+      `tersimpan di storage/downloads/${esc(t.filename)} · ` +
+        `<a class="btn-save" href="/api/files/${esc(t.id)}" download="${esc(t.filename)}">Simpan file…</a>`,
     ]);
   return (
     `<div class="task-detail" data-detail>` +

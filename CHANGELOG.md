@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.0-beta.0 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
+
+Langkah v2.3 — **simpan berkas hasil unduhan + bundling installer → beta pertama**:
+
+- **`GET /api/files/{id}`** — port lengkap `app/api/files/[id]/route.ts` v1:
+  pengiriman berkas hasil unduhan dengan dukungan **Range** (206 partial,
+  416 dengan `Content-Range: bytes */size`, lanjut/putus-putus dari browser
+  dan pemutaran media), header `Content-Disposition` (RFC 5987) +
+  `Accept-Ranges` + `no-store`; kontrak status identik v1 (404 tak
+  ditemukan/berkas hilang, 400 demo & path tak sah, 409 belum selesai).
+  Streaming `tokio::fs` + `ReaderStream` (64 KB) — hemat memori untuk berkas besar.
+- **UI v2** — baris "File" di panel detail task selesai kini punya tautan
+  **"Simpan file…"** yang menyajikan berkas lewat endpoint tersebut.
+- **"Selesai hari ini" pakai zona waktu lokal** — port perilaku engine TS v1
+  (`setHours(0,0,0,0)`) via `chrono::Local`, menggantikan perhitungan UTC alpha.
+- **Workflow Release Desktop v2 (Tauri)** — `cargo tauri build` di 3 platform
+  (NSIS/.msi Windows, AppImage/.deb/.rpm Linux, .dmg macOS Apple Silicon);
+  artifact selalu diunggah, dan **GitHub Release otomatis** saat push tag `v2*`.
+- Audit paritas fitur v1→v2 (pemindaian kode): gap engine-level tinggal ini;
+  sisa = perilaku shell desktop (tautan eksternal, dialog simpan native) dan
+  bundling biner `yt-dlp` — masuk peta jalan pasca-beta.
+- Test: +1 integrasi end-to-end `/api/files` (200 penuh byte-identik, 206
+  rentang tengah + suffix, 416, 400 demo, 404) — **11 unit + 7 integrasi**.
+
 ## 2.0.0-alpha.3 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
 Langkah v2.2 — **grabber media** di engine Rust + tombol Deteksi:
