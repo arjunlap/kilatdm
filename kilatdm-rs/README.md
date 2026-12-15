@@ -27,6 +27,15 @@ itu. Versi bundel sengaja dipin (bukan mengikuti `latest`) agar perilaku
 deteksi stabil dan dapat diuji; pembaruan pin dilakukan lewat commit
 workflow release.
 
+### Catatan build dari source
+
+`tauri::generate_context!` memvalidasi keberadaan berkas
+`bundle.externalBin` saat kompilasi, sehingga repo menyertakan **placeholder
+0-byte** untuk ketiga target di `src-tauri/binaries/` — `cargo check` dan
+`cargo build` selalu lulus tanpa unduhan apa pun. Workflow release selalu
+menimpa placeholder dengan biner asli terverifikasi SHA-256 sebelum
+`cargo tauri build`; jangan pernah memaketkan placeholder.
+
 ### Kredit lisensi pihak ketiga
 
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — biner dibundel apa adanya

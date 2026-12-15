@@ -1,0 +1,5 @@
+Placeholder sidecar untuk cargo check — diganti biner asli oleh workflow release.
+
+Berkas 0-byte dengan nama target-triple agar tauri::generate_context! lulus
+saat cargo check/build tanpa unduhan. JANGAN pernah dipaketkan: workflow
+release mengunduh yt-dlp versi pin + verifikasi SHA-256 sebelum bundling.
