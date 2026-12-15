@@ -1,0 +1,83 @@
+name: KilatDM v2 (engine Rust)
+
+on:
+  push:
+    branches: [main, v2]
+    paths:
+      - 'kilatdm-rs/**'
+      - '.github/workflows/v2-rust.yml'
+  pull_request:
+    paths: ['kilatdm-rs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Engine ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: windows-latest
+          - os: macos-latest
+    defaults:
+      run:
+        working-directory: kilatdm-rs
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Pasang toolchain Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache build Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kilatdm-rs
+
+      - name: Uji (unit + integrasi)
+        run: cargo test --all-targets
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Unggah binari
+        uses: actions/upload-artifact@v4
+        with:
+          name: kilatdm-v2-${{ matrix.os }}
+          path: |
+            kilatdm-rs/target/release/kilatdm
+            kilatdm-rs/target/release/kilatdm.exe
+          if-no-files-found: ignore
+
+  tauri-shell:
+    name: Cek shell Tauri (scaffold)
+    runs-on: ubuntu-latest
+    # scaffold v2.1 — boleh gagal tanpa menggagalkan workflow
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: kilatdm-rs/src-tauri
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Pasang dependensi Tauri (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Pasang toolchain Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache build Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kilatdm-rs/src-tauri
+
+      - name: cargo check
+        run: cargo check
