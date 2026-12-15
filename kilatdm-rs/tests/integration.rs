@@ -471,3 +471,73 @@ async fn files_endpoint_serving() {
         .unwrap();
     assert_eq!(nf.status(), StatusCode::NOT_FOUND);
 }
+
+/// Simpan berkas hasil unduhan ke jalur lokal via `files::save_endpoint_to_path`
+/// — jalur yang dipakai dialog simpan native shell desktop. Streaming penuh
+/// harus byte-identik; ID tak sah / tak dikenal / demo ditolak dengan pesan.
+#[tokio::test]
+async fn files_save_to_path_streams() {
+    let eng = Engine::new(temp_dir("files-save"), true); // allow_private → loopback
+    let addr = spawn_grab_server(8_000).await;
+    let base = format!("http://{addr}");
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = listener.local_addr().unwrap();
+    let eng2 = Arc::clone(&eng);
+    tokio::spawn(async move {
+        axum::serve(listener, kilatdm::server::app(eng2))
+            .await
+            .unwrap();
+    });
+    let api_base = format!("http://{api}");
+    let client = reqwest::Client::new();
+
+    // unduh berkas nyata sampai selesai
+    let add = client
+        .post(format!("{api_base}/api/tasks"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(format!(r#"{{"url":"{base}/klip.mp4"}}"#))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(add.status(), StatusCode::OK);
+    let id = serde_json::from_str::<serde_json::Value>(&add.text().await.unwrap()).unwrap()["task"]
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_status(&eng, &id, &[TaskStatus::Completed], 30).await;
+
+    let expect: Vec<u8> = (0..8_000).map(|i| (i % 253) as u8).collect();
+
+    // 1) streaming penuh → byte identik
+    let dest = temp_dir("files-save-out").join("klip.mp4");
+    let n = kilatdm::files::save_endpoint_to_path(&api_base, &id, &dest)
+        .await
+        .unwrap();
+    assert_eq!(n, 8_000);
+    assert_eq!(
+        std::fs::read(&dest).unwrap(),
+        expect,
+        "isi berkas tersimpan identik"
+    );
+
+    // 2) ID tidak sah ditolak sebelum menyusun URL
+    let err = kilatdm::files::save_endpoint_to_path(&api_base, "../jail", &dest)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("tidak sah"), "{err}");
+
+    // 3) ID tak dikenal → pesan diagnosa dari server (404)
+    let err = kilatdm::files::save_endpoint_to_path(&api_base, "tidak-ada", &dest)
+        .await
+        .unwrap_err();
+    assert!(!err.to_string().is_empty(), "pesan 404 kosong");
+
+    // 4) demo → 400 dengan pesan server
+    let demo = eng.add_demo(1.0, None).unwrap();
+    let err = kilatdm::files::save_endpoint_to_path(&api_base, &demo.id, &dest)
+        .await
+        .unwrap_err();
+    assert!(!err.to_string().is_empty(), "pesan demo kosong");
+}
