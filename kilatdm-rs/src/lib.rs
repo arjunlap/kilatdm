@@ -6,3 +6,4 @@ pub mod pool;
 pub mod server;
 pub mod ssrf;
 pub mod types;
+pub mod ytdlp;
