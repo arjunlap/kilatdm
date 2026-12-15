@@ -10,7 +10,7 @@ Ada dua jalur paralel:
 
 | Jalur | Lokasi | Stack | Status |
 |---|---|---|---|
-| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.0-beta.1` sudah rilis; semua pekerjaan baru di sini |
+| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.0-beta.3` selesai di `main` (CI hijau) — tinggal push tag oleh pemilik; terakhir rilis `beta.1`. Semua pekerjaan baru di sini |
 | v1 (legacy) | root (`app/`, `components/`, `lib/`) + `desktop/` (Electron) | Next.js 16 + React 19 + Electron 33 | Beku di `1.1.0`; hanya referensi/paritas — jangan tambah fitur |
 
 Engine v2 melayani UI dan HTTP API di `http://127.0.0.1:3010`; shell Tauri menunggu port itu
@@ -23,6 +23,8 @@ cargo test --all-targets                # test unit + integrasi — HARUS hijau 
 cargo build --release                   # binary engine
 cargo install tauri-cli --version "^2" --locked   # sekali, hanya untuk kerja shell/installer
 cd src-tauri && cargo tauri build       # installer (.exe/.AppImage/.deb/.rpm/.dmg)
+                                        # otomatis mengunduh yt-dlp pin 2026.12.12 via
+                                        # beforeBuildCommand (KILATDM_SKIP_YTDLP_FETCH=1 utk lewati)
 ```
 
 Build Linux butuh: `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf`.
@@ -38,13 +40,19 @@ Test berjalan offline tanpa secret (CI membuktikannya di 3 OS).
   diagnosa kegagalan bahasa Indonesia dengan saran konkret, grabber media (`POST /api/grab`:
   X/Twitter via syndication CDN + cadangan fxtwitter, TikTok API mobile + cadangan tikwm,
   HTML umum og:*/JSON-LD/pemindaian tautan, URL langsung, YouTube via `yt-dlp -J` eksternal),
+  modul `ytdlp` (resolusi biner berlapis: env `KILATDM_YTDLP` → bundel aplikasi → PATH),
   penyajian berkas `GET /api/files/{id}` dengan HTTP Range, backup `GET|POST /api/backup`.
   Semua fetch keluar melewati penahan SSRF bersama (pola host/IP + resolusi DNS, termasuk
   URL akhir redirect).
 - `kilatdm-rs/ui/` — dashboard (index.html, styles.css, app.js) dilayani dari binary via
   `include_str!`; tema gelap/terang, toast, responsif mobile (terverifikasi 320/375/768 px).
 - `kilatdm-rs/src-tauri/` — shell Tauri v2; ikon di `src-tauri/icons/`; konfigurasi bundle +
-  versi di `src-tauri/tauri.conf.json`.
+  versi di `src-tauri/tauri.conf.json`. yt-dlp dibundel via `bundle.externalBin`
+  (`binaries/yt-dlp`): repo menyimpan **placeholder 0-byte per target-triple**, ditimpa biner
+  asli pin `2026.12.12` (verifikasi SHA-256) oleh skrip `src-tauri/scripts/fetch-ytdlp.mjs`
+  saat `cargo tauri build` (via `build.beforeBuildCommand` — tanpa langkah khusus di workflow).
+  Shell mengaktifkan bundel otomatis saat start lewat `activate_bundled_ytdlp()` (direktori
+  bundel ditempel di awal `PATH` proses).
 - Test: `cargo test --all-targets` (unit + integrasi; integrasi menjalankan engine lokal).
 
 ## Konvensi
@@ -66,20 +74,27 @@ Test berjalan offline tanpa secret (CI membuktikannya di 3 OS).
 2. Naikkan versi + `CHANGELOG.md` dalam perubahan yang sama.
 3. Pemilik push tag `v2.x.y` → `release-tauri.yml` membangun 3 platform dan otomatis membuat
    GitHub Release (prerelease) berisi semua installer. **Agent tidak boleh push tag tanpa
-   persetujuan eksplisit pemilik.**
+   persetujuan eksplisit pemilik.** Unduhan yt-dlp bundel terjadi otomatis saat build via
+   `beforeBuildCommand` — tidak ada langkah khusus di workflow release.
 
 ## Peta jalan / antrean tugas
 
 Ambil tugas dari atas ke bawah di issue terbuka; tiap issue ditulis self-contained
 (lingkup, kriteria selesai, cara verifikasi):
 
-- #1 — **beta.2**: perilaku shell desktop (tautan eksternal → browser sistem, dialog simpan native)
-- #2 — **beta.3**: bundling `yt-dlp` di installer
+- #1 — **beta.2**: perilaku shell desktop (tautan eksternal → browser sistem, dialog simpan
+  native) — ✅ selesai di `main` (9470305b..02ac6534; + window-state; masuk rilis beta.3)
+- #2 — **beta.3**: bundling `yt-dlp` di installer — ✅ selesai di `main` (0b9c3416..ad4b003e,
+  CI hijau; resolusi berlapis + `externalBin` + `beforeBuildCommand`) — **tinggal push tag
+  `v2.0.0-beta.3` oleh pemilik** (tag `beta.2` tidak diperlukan — isinya ikut beta.3)
 - #3 — **2.0.0-stable**: penandatanganan paket (kredensial milik pemilik; agent siapkan plumbing)
 
 ## Batasan
 
 - Jangan pernah commit secret, token, atau kredensial. Jangan tempel token di issue/PR.
-- Jangan edit `.github/workflows/*` kecuali task memintanya eksplisit.
+- Jangan edit `.github/workflows/*` kecuali task memintanya eksplisit. Catatan teknis: token
+  agent (GitHub App) **tidak berizin** menyunting file workflow (HTTP 403 `workflows`
+  permission) — perubahan workflow selalu lewat web pemilik; jika butuh perilaku build baru,
+  utamakan mekanisme di `tauri.conf.json` (mis. `beforeBuildCommand`) yang bisa dipush agent.
 - Jangan ubah jalur v1 untuk kerja v2.
 - Pertahankan nada diagnosa user-facing berbahasa Indonesia (saran konkret, seperti yang ada).
