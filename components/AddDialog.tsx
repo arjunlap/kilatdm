@@ -43,6 +43,9 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
   const [grabbing, setGrabbing] = useState(false);
   const [grabbed, setGrabbed] = useState<GrabResult | null>(null);
   const [error, setError] = useState('');
+  const [showAdv, setShowAdv] = useState(false);
+  const [mirrors, setMirrors] = useState('');
+  const [schedule, setSchedule] = useState('');
 
   // Escape menutup dialog (keyboard-friendly)
   useEffect(() => {
@@ -82,10 +85,20 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
     }
     setBusy(true);
     try {
+      const mirrorList = mirrors
+        .split(/[\s,]+/)
+        .map((m) => m.trim())
+        .filter((m) => /^https?:\/\//i.test(m));
+      const scheduledAt = schedule ? Date.parse(schedule) : NaN;
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: targetUrl, filename }),
+        body: JSON.stringify({
+          url: targetUrl,
+          filename,
+          ...(mirrorList.length ? { mirrors: mirrorList } : {}),
+          ...(Number.isFinite(scheduledAt) ? { scheduledAt } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -285,6 +298,48 @@ export default function AddDialog({ connections, onClose, onAdded }: Props) {
             ))}
           </div>
         )}
+
+        <div className="field">
+          <button type="button" className="chip-btn" onClick={() => setShowAdv((v) => !v)}>
+            {showAdv ? '▾ Opsi lanjutan' : '▸ Opsi lanjutan'}
+          </button>
+          {showAdv && (
+            <>
+              <label htmlFor="mirrors" style={{ marginTop: 10, display: 'block' }}>
+                Mirror alternatif (opsional — dipisah spasi/koma)
+              </label>
+              <input
+                id="mirrors"
+                className="text-input"
+                placeholder="https://mirror1.example/file.zip https://mirror2.example/file.zip"
+                value={mirrors}
+                onChange={(e) => setMirrors(e.target.value)}
+              />
+              <label htmlFor="schedule" style={{ marginTop: 10, display: 'block' }}>
+                Jadwal mulai otomatis (opsional)
+              </label>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input
+                  id="schedule"
+                  className="text-input"
+                  type="datetime-local"
+                  value={schedule}
+                  onChange={(e) => setSchedule(e.target.value)}
+                  style={{ width: 220 }}
+                />
+                {schedule && (
+                  <button type="button" className="chip-btn" onClick={() => setSchedule('')}>
+                    Hapus jadwal
+                  </button>
+                )}
+              </div>
+              <span className="hint">
+                Mirror dirotasi otomatis saat segmen gagal; unduhan terjadwal menunggu
+                di antrian hingga waktunya tiba.
+              </span>
+            </>
+          )}
+        </div>
 
         <div className="field">
           <label>Contoh siap unduh</label>

@@ -105,6 +105,12 @@ export default function TaskItem({ task, onAction }: Props) {
               <span>Sisa {formatEta(remaining, task.speedBps)}</span>
             </>
           )}
+          {task.status === 'queued' && task.scheduledAt && task.scheduledAt > Date.now() && (
+            <>
+              <span className="dot">•</span>
+              <span>Terjadwal {formatDateTime(task.scheduledAt)}</span>
+            </>
+          )}
           {task.status === 'failed' && task.error && (
             <>
               <span className="dot">•</span>
@@ -112,6 +118,12 @@ export default function TaskItem({ task, onAction }: Props) {
             </>
           )}
         </div>
+
+        {task.status === 'failed' && task.diagnosis && (
+          <div className="hint warn" style={{ marginTop: 2 }}>
+            {task.diagnosis}
+          </div>
+        )}
 
         <div
           className={`task-bar ${!totalKnown && active ? 'indet' : ''} ${done ? 'done' : ''}`}
@@ -141,6 +153,18 @@ export default function TaskItem({ task, onAction }: Props) {
               <span className="detail-k">URL</span>
               <span className="detail-v">{task.url}</span>
             </div>
+            {!!task.mirrors?.length && (
+              <div className="detail-row">
+                <span className="detail-k">Mirror</span>
+                <span className="detail-v">{task.mirrors.join('  ·  ')}</span>
+              </div>
+            )}
+            {task.scheduledAt && (
+              <div className="detail-row">
+                <span className="detail-k">Jadwal</span>
+                <span className="detail-v">{formatDateTime(task.scheduledAt)}</span>
+              </div>
+            )}
             <div className="detail-row">
               <span className="detail-k">Dibuat</span>
               <span className="detail-v">{formatDateTime(task.createdAt)}</span>

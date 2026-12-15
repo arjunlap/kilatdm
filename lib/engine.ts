@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { Agent, request as undiciRequest } from 'undici';
 import { categorizeFile, ensureExtension } from './categories';
 import { assertPublicUrl, assertPublicUrlSync } from './grabber';
-import type { PublicTask, Segment, Settings, TaskStatus, Totals } from './types';
+import type { PublicTask, Segment, Settings, SiteRule, TaskStatus, Totals } from './types';
 
 // Direktori data: KILAT_DATA_DIR (aplikasi desktop) atau cwd (mode web)
 const STORAGE_DIR = path.join(process.env.KILAT_DATA_DIR || process.cwd(), 'storage');
@@ -39,6 +39,7 @@ const httpAgent = new Agent({
 interface RuntimeTask {
   id: string;
   url: string;
+  mirrors?: string[];
   filename: string;
   category: string;
   status: TaskStatus;
@@ -55,9 +56,12 @@ interface RuntimeTask {
   createdAt: number;
   startedAt?: number;
   completedAt?: number;
+  scheduledAt?: number;
+  diagnosis?: string;
   filePath?: string;
   // runtime saja (tidak dipersist)
   gen: number;
+  rr: number;
   controllers: AbortController[];
   handle: fsp.FileHandle | null;
   lastSampleBytes: number;
@@ -81,6 +85,42 @@ function describeFetchError(e: unknown): string {
   if (cause?.code) return `Koneksi gagal (${cause.code})`;
   if (cause?.message) return `Koneksi gagal (${cause.message})`;
   return err.message || 'Koneksi gagal';
+}
+
+/** Diagnosa kegagalan berbahasa Indonesia: pola pesan → saran konkret. */
+export function diagnose(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes('getaddrinfo') || m.includes('enotfound') || m.includes('dns')) {
+    return 'DNS gagal — periksa koneksi internet atau pengaturan DNS; bila situs diblokir ISP, coba VPN atau mirror.';
+  }
+  if (m.includes('waktu tunggu habis') || m.includes('etimedout') || m.includes('timeout')) {
+    return 'Koneksi timeout — jaringan lambat/tidak stabil atau server sibuk; kurangi jumlah koneksi atau coba lagi nanti.';
+  }
+  if (m.includes('econnrefused')) {
+    return 'Server menolak koneksi — port tertutup atau firewall; periksa juga antivirus lokal.';
+  }
+  if (m.includes('econnreset') || m.includes('terputus') || m.includes('aliran')) {
+    return 'Koneksi direset di tengah jalan — jaringan tidak stabil; kurangi koneksi, gunakan kabel, atau mirror alternatif.';
+  }
+  if (m.includes('cert') || m.includes('tls') || m.includes('ssl')) {
+    return 'Sertifikat TLS bermasalah — periksa tanggal/jam sistem, proxy, atau antivirus yang menyisipkan sertifikat.';
+  }
+  if (m.includes('http 403')) {
+    return 'Server menolak (403) — biasanya butuh User-Agent/Referer khusus; atur di Aturan Situs atau gunakan mirror.';
+  }
+  if (m.includes('http 429')) {
+    return 'Dibatasi server (429) — terlalu banyak permintaan; kurangi koneksi per file dan coba lagi.';
+  }
+  if (m.includes('http 5') || m.includes('server sibuk')) {
+    return 'Server sibuk/gagal (5xx) — coba lagi nanti atau gunakan mirror.';
+  }
+  if (m.includes('gagal menulis') || m.includes('permission') || m.includes('akses ditolak')) {
+    return 'Gagal menulis berkas — periksa izin folder unduhan dan sisa ruang disk.';
+  }
+  if (m.includes('ssrf')) {
+    return 'URL menuju jaringan internal — engine menolak demi keamanan; gunakan URL publik.';
+  }
+  return 'Lihat pesan kesalahan di atas; coba ulangi, gunakan mirror, atau periksa jaringan.';
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -170,11 +210,15 @@ async function httpRequest(
   throw new Error('Terlalu banyak redirect');
 }
 
-async function probeUrl(url: string): Promise<ProbeResult> {
+async function probeUrl(
+  url: string,
+  headers: Record<string, string>
+): Promise<ProbeResult> {
   // 1) coba HEAD
   try {
     const res = await httpRequest(url, {
       method: 'HEAD',
+      headers,
       signal: AbortSignal.timeout(15_000),
     });
     if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -190,7 +234,7 @@ async function probeUrl(url: string): Promise<ProbeResult> {
   // 2) fallback: GET dengan Range 0-0
   try {
     const res = await httpRequest(url, {
-      headers: { ...HEADERS, Range: 'bytes=0-0' },
+      headers: { ...headers, Range: 'bytes=0-0' },
       signal: AbortSignal.timeout(20_000),
     });
     const probe = headersToProbe(res.headers);
@@ -257,6 +301,7 @@ export class DownloadEngine {
     maxConnectionsPerFile: 8,
     maxConcurrentDownloads: 3,
     speedLimitKBps: 0,
+    siteRules: [],
   };
   private allowance = Infinity;
   private saveTimer: NodeJS.Timeout | null = null;
@@ -279,6 +324,7 @@ export class DownloadEngine {
           maxConnectionsPerFile: clamp(raw.settings.maxConnectionsPerFile ?? 8, 1, MAX_CONNECTIONS),
           maxConcurrentDownloads: clamp(raw.settings.maxConcurrentDownloads ?? 3, 1, 10),
           speedLimitKBps: clamp(raw.settings.speedLimitKBps ?? 0, 0, 10_000_000),
+          siteRules: Array.isArray(raw.settings.siteRules) ? raw.settings.siteRules : [],
         };
       }
       const now = Date.now();
@@ -293,6 +339,7 @@ export class DownloadEngine {
           status,
           speedBps: 0,
           gen: 0,
+          rr: 0,
           controllers: [],
           handle: null,
           lastSampleBytes: t.receivedBytes ?? 0,
@@ -316,6 +363,7 @@ export class DownloadEngine {
           tasks: [...this.tasks.values()].map((t) => ({
             id: t.id,
             url: t.url,
+            mirrors: t.mirrors,
             filename: t.filename,
             category: t.category,
             status: t.status,
@@ -331,6 +379,8 @@ export class DownloadEngine {
             createdAt: t.createdAt,
             startedAt: t.startedAt,
             completedAt: t.completedAt,
+            scheduledAt: t.scheduledAt,
+            diagnosis: t.diagnosis,
             filePath: t.filePath,
           })),
         };
@@ -443,7 +493,10 @@ export class DownloadEngine {
 
   // ---------- API publik engine ----------
 
-  async addReal(url: string, opts?: { filename?: string }): Promise<PublicTask> {
+  async addReal(
+    url: string,
+    opts?: { filename?: string; mirrors?: string[]; scheduledAt?: number }
+  ): Promise<PublicTask> {
     const clean = url.trim();
     if (!/^https?:\/\//i.test(clean)) {
       throw new Error('URL harus diawali http:// atau https://');
@@ -451,13 +504,31 @@ export class DownloadEngine {
     if (clean.length > 2048) {
       throw new Error('URL terlalu panjang (maks 2048 karakter)');
     }
+    // Mirror opsional: divalidasi, duplikat dibuang (maks 4 mirror)
+    const urls = [clean];
+    for (const m of (opts?.mirrors ?? []).slice(0, 4)) {
+      const mm = (m ?? '').trim();
+      if (/^https?:\/\//i.test(mm) && mm.length <= 2048 && !urls.includes(mm)) {
+        urls.push(mm);
+      }
+    }
     // SSRF: localhost/LAN/metadata cloud tidak boleh dijangkau engine
-    await assertPublicUrl(clean);
-    let probe: ProbeResult;
-    try {
-      probe = await probeUrl(clean);
-    } catch (e) {
-      throw new Error((e as Error).message);
+    for (const u of urls) {
+      await assertPublicUrl(u);
+    }
+    // probe: coba URL utama, lalu mirror (yang pertama bisa dijangkau)
+    let probe: ProbeResult | undefined;
+    let lastErr: unknown;
+    for (const u of urls) {
+      try {
+        probe = await probeUrl(u, this.headersFor(u));
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!probe) {
+      throw new Error((lastErr as Error)?.message ?? 'Tidak bisa mengakses URL');
     }
 
     // Nama file dari hasil grabber (video YouTube dll.) atau dari probe server.
@@ -471,7 +542,8 @@ export class DownloadEngine {
 
     const task: RuntimeTask = {
       id: crypto.randomUUID(),
-      url: clean,
+      url: urls[0],
+      mirrors: urls.length > 1 ? urls.slice(1) : undefined,
       filename: unique,
       category,
       status: 'queued',
@@ -485,7 +557,9 @@ export class DownloadEngine {
       demo: false,
       demoSpeedBps: 0,
       createdAt: Date.now(),
+      scheduledAt: opts?.scheduledAt,
       gen: 0,
+      rr: 0,
       controllers: [],
       handle: null,
       lastSampleBytes: 0,
@@ -524,6 +598,7 @@ export class DownloadEngine {
       demoSpeedBps: (3 + Math.random() * 9) * 1024 * 1024,
       createdAt: Date.now(),
       gen: 0,
+      rr: 0,
       controllers: [],
       handle: null,
       lastSampleBytes: 0,
@@ -588,12 +663,54 @@ export class DownloadEngine {
       this.settings.maxConcurrentDownloads = clamp(Math.round(s.maxConcurrentDownloads), 1, 10);
     if (typeof s.speedLimitKBps === 'number')
       this.settings.speedLimitKBps = clamp(Math.round(s.speedLimitKBps), 0, 10_000_000);
+    if (Array.isArray(s.siteRules)) {
+      // normalisasi: buang host kosong, kocokan akhir host, batasi jumlah koneksi
+      this.settings.siteRules = s.siteRules
+        .filter((r) => r && typeof r.host === 'string' && r.host.trim())
+        .map((r) => ({
+          host: r.host
+            .trim()
+            .replace(/^\.+/, '')
+            .replace(/\.+$/, '')
+            .toLowerCase(),
+          ...(r.userAgent ? { userAgent: String(r.userAgent) } : {}),
+          ...(r.referer ? { referer: String(r.referer) } : {}),
+          ...(r.headers && Object.keys(r.headers).length ? { headers: r.headers } : {}),
+          ...(typeof r.maxConnections === 'number' && r.maxConnections > 0
+            ? { maxConnections: clamp(Math.round(r.maxConnections), 1, MAX_CONNECTIONS) }
+            : {}),
+        }));
+    }
     this.persist(true);
     return { ...this.settings };
   }
 
   getSettings(): Settings {
     return { ...this.settings };
+  }
+
+  /** Cari aturan per-situs untuk host (kocokan akhir domain). */
+  ruleForHost(host: string): SiteRule | undefined {
+    return this.settings.siteRules.find(
+      (r) => host === r.host || host.endsWith(`.${r.host}`)
+    );
+  }
+
+  /** Header dasar + penimpaan aturan per-situs (UA/Referer/header ekstra). */
+  headersFor(url: string): Record<string, string> {
+    const h = { ...HEADERS };
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      const rule = this.ruleForHost(host);
+      if (rule) {
+        if (rule.userAgent) h['User-Agent'] = rule.userAgent;
+        if (rule.referer) h['Referer'] = rule.referer;
+        if (rule.headers) Object.assign(h, rule.headers);
+      }
+    } catch {
+      /* URL tak valid — pakai header dasar */
+    }
+    return h;
   }
 
   // ---------- transisi status ----------
@@ -603,8 +720,13 @@ export class DownloadEngine {
       (t) => t.status === 'downloading' || t.status === 'connecting'
     ).length;
     if (active >= this.settings.maxConcurrentDownloads) return;
+    const now = Date.now();
     const queued = [...this.tasks.values()]
-      .filter((t) => t.status === 'queued')
+      .filter(
+        (t) =>
+          t.status === 'queued' &&
+          (!t.scheduledAt || t.scheduledAt <= now) // penjadwal: mulai setelah waktunya
+      )
       .sort((a, b) => a.createdAt - b.createdAt);
     const slots = this.settings.maxConcurrentDownloads - active;
     for (const t of queued.slice(0, slots)) {
@@ -636,15 +758,19 @@ export class DownloadEngine {
     }
     t.status = 'connecting';
     t.error = undefined;
+    t.diagnosis = undefined;
     const gen = ++t.gen;
     t.controllers = [];
     try {
       const fresh = t.segments.length === 0;
       if (fresh) {
+        // aturan per-situs bisa menimpa jumlah koneksi global
+        const ruleMax = this.ruleForHost(new URL(t.url).hostname.toLowerCase())
+          ?.maxConnections;
         const n = t.supportsRange
           ? clamp(
               Math.min(
-                this.settings.maxConnectionsPerFile,
+                ruleMax ?? this.settings.maxConnectionsPerFile,
                 Math.max(1, Math.floor(t.totalBytes / MIN_SEGMENT_BYTES))
               ),
               1,
@@ -787,7 +913,10 @@ export class DownloadEngine {
     const ac = new AbortController();
     t.controllers.push(ac);
     try {
-      const headers: Record<string, string> = { ...HEADERS };
+      // rotasi URL round-robin: utama + mirror, ganti tiap percobaan
+      const urls = [t.url, ...(t.mirrors ?? [])];
+      const url = urls[t.rr++ % urls.length];
+      const headers = this.headersFor(url);
       if (t.supportsRange && seg.end >= 0) {
         headers.Range = `bytes=${pos}-${seg.end}`;
       } else if (t.supportsRange && pos > 0) {
@@ -796,7 +925,7 @@ export class DownloadEngine {
 
       let res: HttpResponse;
       try {
-        res = await httpRequest(t.url, {
+        res = await httpRequest(url, {
           headers,
           signal: ac.signal,
         });
@@ -946,6 +1075,7 @@ export class DownloadEngine {
     }
     t.status = 'queued';
     t.error = undefined;
+    t.diagnosis = undefined;
     t.lastSampleBytes = t.receivedBytes;
     this.ensureQueue();
   }
@@ -953,6 +1083,7 @@ export class DownloadEngine {
   private retryTask(t: RuntimeTask) {
     if (!['failed', 'canceled'].includes(t.status)) return;
     t.error = undefined;
+    t.diagnosis = undefined;
     if (!t.demo && !fs.existsSync(t.filePath ?? '')) {
       // file parsial hilang; mulai dari nol
       t.receivedBytes = 0;
@@ -1020,6 +1151,7 @@ export class DownloadEngine {
     t.controllers = [];
     t.status = 'failed';
     t.error = message;
+    t.diagnosis = diagnose(message);
     t.speedBps = 0;
     const h = t.handle;
     t.handle = null;
@@ -1060,6 +1192,7 @@ export class DownloadEngine {
     return {
       id: t.id,
       url: t.url,
+      ...(t.mirrors?.length ? { mirrors: t.mirrors } : {}),
       filename: t.filename,
       category: t.category,
       status: t.status,
@@ -1071,10 +1204,12 @@ export class DownloadEngine {
       supportsRange: t.supportsRange,
       mime: t.mime,
       error: t.error,
+      diagnosis: t.diagnosis,
       demo: t.demo,
       createdAt: t.createdAt,
       startedAt: t.startedAt,
       completedAt: t.completedAt,
+      scheduledAt: t.scheduledAt,
       fileExists: t.demo ? false : !!t.filePath && fs.existsSync(t.filePath),
     };
   }
@@ -1119,6 +1254,15 @@ export class DownloadEngine {
       bytesCompleted,
       bytesDownloaded,
       failed,
+    };
+  }
+
+  /** Ekspor setelan + daftar tugas untuk cadangan (selaras /api/backup v2). */
+  exportBackup() {
+    return {
+      exportedAt: Date.now(),
+      settings: this.getSettings(),
+      tasks: this.listTasks(),
     };
   }
 }

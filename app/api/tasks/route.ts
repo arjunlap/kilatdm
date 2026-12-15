@@ -16,7 +16,12 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { url?: string; filename?: string };
+    const body = (await req.json()) as {
+      url?: string;
+      filename?: string;
+      mirrors?: unknown;
+      scheduledAt?: unknown;
+    };
     if (!body.url || typeof body.url !== 'string') {
       return NextResponse.json(
         { error: 'URL wajib diisi' },
@@ -29,8 +34,17 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    const mirrors = Array.isArray(body.mirrors)
+      ? body.mirrors.filter((m): m is string => typeof m === 'string').slice(0, 8)
+      : undefined; // engine memvalidasi & membatasi 4 mirror valid
+    const scheduledAt =
+      typeof body.scheduledAt === 'number' && Number.isFinite(body.scheduledAt)
+        ? body.scheduledAt
+        : undefined;
     const task = await engine.addReal(body.url, {
       filename: typeof body.filename === 'string' ? body.filename : undefined,
+      mirrors,
+      scheduledAt,
     });
     return NextResponse.json({ task });
   } catch (e) {

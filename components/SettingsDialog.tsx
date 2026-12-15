@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { Settings } from '@/lib/types';
+import type { Settings, SiteRule } from '@/lib/types';
 import { IconSpinner, IconX } from './icons';
 
 interface Props {
@@ -21,8 +21,13 @@ export default function SettingsDialog({ settings, onSaved, onClose }: Props) {
   const [conn, setConn] = useState(settings.maxConnectionsPerFile);
   const [conc, setConc] = useState(settings.maxConcurrentDownloads);
   const [limit, setLimit] = useState(settings.speedLimitKBps);
+  const [rules, setRules] = useState<SiteRule[]>(settings.siteRules ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  function updateRule(i: number, patch: Partial<SiteRule>) {
+    setRules((rs) => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  }
 
   // Escape menutup dialog (keyboard-friendly)
   useEffect(() => {
@@ -45,6 +50,7 @@ export default function SettingsDialog({ settings, onSaved, onClose }: Props) {
           maxConnectionsPerFile: conn,
           maxConcurrentDownloads: conc,
           speedLimitKBps: limit,
+          siteRules: rules.filter((r) => r.host.trim()),
         }),
       });
       if (res.ok) {
@@ -149,6 +155,74 @@ export default function SettingsDialog({ settings, onSaved, onClose }: Props) {
             />
             <span className="hint">KB/s — isi 0 untuk tanpa batas</span>
           </div>
+        </div>
+
+        <div className="field">
+          <label>Aturan per-situs</label>
+          {rules.length === 0 && (
+            <span className="hint">
+              Belum ada aturan — semua situs memakai pengaturan global.
+            </span>
+          )}
+          {rules.map((r, i) => (
+            <div
+              key={i}
+              style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <input
+                className="text-input"
+                placeholder="host (mis. github.com)"
+                value={r.host}
+                onChange={(e) => updateRule(i, { host: e.target.value })}
+                style={{ flex: 2, minWidth: 140 }}
+              />
+              <input
+                className="text-input"
+                placeholder="User-Agent khusus"
+                value={r.userAgent ?? ''}
+                onChange={(e) => updateRule(i, { userAgent: e.target.value || undefined })}
+                style={{ flex: 3, minWidth: 160 }}
+              />
+              <input
+                className="text-input"
+                placeholder="Referer"
+                value={r.referer ?? ''}
+                onChange={(e) => updateRule(i, { referer: e.target.value || undefined })}
+                style={{ flex: 2, minWidth: 130 }}
+              />
+              <input
+                className="text-input"
+                type="number"
+                min={1}
+                max={32}
+                placeholder="maks koneksi"
+                value={r.maxConnections ?? ''}
+                onChange={(e) =>
+                  updateRule(i, {
+                    maxConnections: e.target.value ? Number(e.target.value) : undefined,
+                  })
+                }
+                style={{ width: 110 }}
+              />
+              <button
+                className="act-btn danger"
+                title="Hapus aturan"
+                aria-label={`Hapus aturan ${r.host || i + 1}`}
+                onClick={() => setRules((rs) => rs.filter((_, k) => k !== i))}
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+          ))}
+          <div className="chips-row" style={{ marginTop: 6 }}>
+            <button className="chip-btn" onClick={() => setRules((rs) => [...rs, { host: '' }])}>
+              + Tambah aturan
+            </button>
+          </div>
+          <span className="hint">
+            Untuk situs yang menolak unduhan manager: kocokan akhir host
+            (github.com mencakup api.github.com); maks koneksi menimpa slider global.
+          </span>
         </div>
 
         {error && (

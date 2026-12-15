@@ -283,7 +283,7 @@ export default function Home() {
           >
             <IconSettings size={15} />
           </button>
-          <span className="foot-version">v1.0</span>
+          <span className="foot-version">v1.1</span>
         </div>
       </aside>
 
