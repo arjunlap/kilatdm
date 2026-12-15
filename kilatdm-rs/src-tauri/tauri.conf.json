@@ -5,7 +5,7 @@
   "identifier": "id.arjunlap.kilatdm",
   "build": {
     "frontendDist": "../ui",
-    "beforeBuildCommand": "node scripts/fetch-ytdlp.mjs"
+    "beforeBuildCommand": "node src-tauri/scripts/fetch-ytdlp.mjs"
   },
   "app": {
     "withGlobalTauri": true,
