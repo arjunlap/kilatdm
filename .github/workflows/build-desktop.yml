@@ -3,7 +3,7 @@ name: Build Desktop (Windows, Linux, macOS)
 on:
   push:
     branches: [main, master]
-    tags: ['v*']
+    tags: ['v1*']
   workflow_dispatch:
 
 permissions:
