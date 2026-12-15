@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.0.0-alpha.1 — cabang v2 (2026-12-15)
+
+Jalur v2: engine Rust murni + shell Tauri menggantikan Electron.
+
+- **Shell Tauri 2** (`kilatdm-rs/src-tauri/`) — UI Next.js dibangun sebagai
+  export statis (`tools/build_tauri_ui.sh`) dan disematkan ke biner via
+  `include_dir`; engine + API + UI berjalan dalam satu proses, jendela memuat
+  `127.0.0.1:3010` (origin sama, tanpa CORS).
+- **Grabber port ke Rust** (`kilatdm-rs/src/grabber.rs`) — X/Twitter via
+  syndication CDN (token react-tweet, manifest .vmap, cadangan fxtwitter),
+  TikTok via API mobile aweme (rotasi host, cadangan tikwm.com), halaman HTML
+  generik (og:video, tag video/audio/source, JSON-LD, pemindaian tautan),
+  tautan media langsung; semua lewat penahan SSRF dua lapis.
+  *Belum didukung:* pipeline YouTube (roadmap v2.2) — pesan error yang jelas.
+- **Endpoint baru di server Rust** — `POST /api/grab` (deteksi media, 502 untuk
+  kegagalan upstream) dan `GET /api/files/{id}` (unduh hasil dengan dukungan
+  Range → 206, penahanan path, Content-Disposition UTF-8).
+- **CI & rilis** — workflow `v2-rust.yml`: test + build di Linux/Windows/macOS,
+  `cargo check` + `cargo build` shell Tauri (webkit2gtk), dan saat tag `v2*`
+  dipush: rilis GitHub dibuat otomatis + binari engine per-platform dilampirkan.
+- **Uji** — 16 unit + 5 integrasi hijau (termasuk uji end-to-end UI+API satu
+  origin), plus satu test live Twitter (manual, `cargo test -- --ignored`).
+
 ## 1.1.0 — 2026-12-15
 
 Port fitur MDM ke web/desktop (selaras dengan engine v2 Rust):

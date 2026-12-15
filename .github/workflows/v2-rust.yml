@@ -3,9 +3,7 @@ name: KilatDM v2 (engine Rust)
 on:
   push:
     branches: [main, v2]
-    paths:
-      - 'kilatdm-rs/**'
-      - '.github/workflows/v2-rust.yml'
+    tags: ['v2*']
   pull_request:
     paths: ['kilatdm-rs/**']
   workflow_dispatch:
@@ -55,10 +53,8 @@ jobs:
           if-no-files-found: ignore
 
   tauri-shell:
-    name: Cek shell Tauri (scaffold)
+    name: Shell Tauri (cek + build UI tersemat)
     runs-on: ubuntu-latest
-    # scaffold v2.1 — boleh gagal tanpa menggagalkan workflow
-    continue-on-error: true
     defaults:
       run:
         working-directory: kilatdm-rs/src-tauri
@@ -81,3 +77,87 @@ jobs:
 
       - name: cargo check
         run: cargo check
+
+      - name: cargo build (verifikasi penyematan UI include_dir)
+        run: cargo build
+
+  create-release:
+    name: Siapkan rilis (tag v2*)
+    if: startsWith(github.ref, 'refs/tags/v2')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Buat rilis GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" || \
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "KilatDM $GITHUB_REF_NAME" \
+            --notes "Rilis alpha jalur v2 (engine Rust + shell Tauri).
+
+          - Engine unduhan multi-segmen Rust (pause/resume/mirror/penjadwal/aturan situs)
+          - Grabber video/audio: X/Twitter (syndication + fxtwitter), TikTok (aweme + tikwm), HTML generik, tautan langsung
+          - Shell Tauri 2 dengan UI Next.js tersemat (satu proses, tanpa CORS)
+          - YouTube: pipeline player belum diport (roadmap v2.2) — gunakan KilatDM desktop v1.1 untuk YouTube
+
+          Binari engine per-platform dilampirkan oleh CI; bundle installer Tauri menyusul."
+        # idempoten: bila rilis sudah ada, lanjut saja
+
+  release-engine:
+    name: Lampirkan engine ${{ matrix.name }}
+    if: startsWith(github.ref, 'refs/tags/v2')
+    needs: create-release
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux-x64 }
+          - { os: windows-latest, name: windows-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+    defaults:
+      run:
+        working-directory: kilatdm-rs
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Pasang toolchain Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache build Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kilatdm-rs
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Kemas binari
+        shell: bash
+        run: |
+          cd target/release
+          if [ -f kilatdm.exe ]; then
+            7z a "kilatdm-v2-${{ matrix.name }}.zip" kilatdm.exe
+          else
+            tar czf "kilatdm-v2-${{ matrix.name }}.tar.gz" kilatdm
+          fi
+
+      - name: Lampirkan ke rilis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cd target/release
+          if [ -f kilatdm-v2-${{ matrix.name }}.zip ]; then
+            gh release upload "$GITHUB_REF_NAME" "kilatdm-v2-${{ matrix.name }}.zip" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release upload "$GITHUB_REF_NAME" "kilatdm-v2-${{ matrix.name }}.tar.gz" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          fi

@@ -181,3 +181,115 @@ async fn ssrf_blocks_loopback() {
         .to_string();
     assert!(err2.contains("internal") || err2.contains("privat"), "{err2}");
 }
+
+/* ------------------------------------------------------------------ */
+/* UI + API satu origin (shell Tauri tanpa webkit)                     */
+/* ------------------------------------------------------------------ */
+
+
+fn first_js<'a>(d: &'a include_dir::Dir<'a>) -> Option<String> {
+    for e in d.entries() {
+        match e {
+            include_dir::DirEntry::File(f) => {
+                if f.path().extension().is_some_and(|x| x == "js") {
+                    return Some(f.path().to_string_lossy().into_owned());
+                }
+            }
+            include_dir::DirEntry::Dir(sub) => {
+                if let Some(p) = first_js(sub) {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// UI statis yang sama persis dengan yang disematkan shell Tauri.
+static UI: include_dir::Dir<'_> = include_dir::include_dir!("src-tauri/ui");
+
+/// HTTP/1.1 mentah via TCP (tanpa klien ekstra) — kembalikan status + body.
+async fn raw_request(port: u16, req: &str) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("koneksi ke server UI/API");
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).await.unwrap();
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let status: u16 = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(0);
+    (status, text)
+}
+
+#[tokio::test]
+async fn ui_and_api_same_origin() {
+    let eng = Engine::new(temp_dir("ui-origin"), false);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    tokio::spawn(kilatdm::server::run_with_ui(eng, port, Some(&UI)));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    // 1) index UI dari origin yang sama
+    let (st, body) = raw_request(
+        port,
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert!(body.contains("text/html"), "index harus text/html: {body:0.200}");
+    let lower = body.to_lowercase();
+    assert!(lower.contains("<!doctype html"), "harus dokumen HTML");
+
+    // 2) aset JS di bawah _next/ tersaji (path diambil dari UI nyata;
+    //    pencarian rekursif — Dir::files() hanya entri langsung root)
+    let asset = first_js(&UI).expect("export Next.js harus punya aset js");
+    let (st2, body2) = raw_request(
+        port,
+        &format!(
+            "GET /{asset} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        ),
+    )
+    .await;
+    assert_eq!(st2, 200, "aset {asset} harus tersaji");
+    assert!(
+        body2.contains("javascript") && body2.contains("immutable"),
+        "cache header aset: {body2:0.300}"
+    );
+
+    // 3) rute tanpa ekstensi → fallback index.html (SPA)
+    let (st3, body3) = raw_request(
+        port,
+        "GET /halaman-tak-dikenal HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(st3, 200);
+    assert!(body3.to_lowercase().contains("text/html"));
+
+    // 4) /api/grab menolak URL internal (SSRF) dengan 400
+    let payload = r#"{"url":"http://127.0.0.1:9/x.mp4"}"#;
+    let req = format!(
+        "POST /api/grab HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    let (st4, body4) = raw_request(port, &req).await;
+    assert_eq!(st4, 400, "grab SSRF: {body4}");
+    assert!(
+        body4.contains("internal") || body4.contains("privat"),
+        "pesan SSRF: {body4}"
+    );
+
+    // 5) /api/tasks tetap hidup di origin yang sama
+    let (st5, body5) = raw_request(
+        port,
+        "GET /api/tasks HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(st5, 200);
+    assert!(body5.contains("\"tasks\""), "{body5:0.200}");
+}
