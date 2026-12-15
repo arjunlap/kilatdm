@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.0.0-beta.3 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
+
+Langkah v2.5 — **bundling yt-dlp di shell desktop** (issue #2):
+
+- **Resolusi yt-dlp berlapis di engine** — modul `ytdlp`: env
+  `KILATDM_YTDLP` → biner bundel aplikasi → PATH (`yt-dlp` + `youtube-dl`
+  warisan) → pesan cara memasang; self-heal chmod 755 pada bundel unix tanpa
+  bit +x. 7 unit test headless (urutan kandidat, nama biner per platform,
+  dedupe, fixture, self-heal) — tanpa mengunduh biner di CI.
+- **Shell membundel yt-dlp via `bundle.externalBin`** — `tauri.conf.json`
+  memuat `binaries/yt-dlp`; biner terpasang berdampingan dengan aplikasi
+  (folder instalasi Windows, `/usr/bin` pada deb/rpm/AppImage,
+  `Contents/MacOS` pada .app).
+- **Aktivasi otomatis bundel** — `activate_bundled_ytdlp()` di awal `main()`:
+  mencari biner bundel via resolusi berlapis engine, menempel direktorinya
+  di awal PATH proses sebelum thread engine berjalan (aman: proses masih
+  satu thread), dan mengisi `KILATDM_YTDLP`. Pemanggilan yt-dlp di grabber
+  tak berubah — bundel ditemukan lewat PATH. YouTube kini langsung jalan di
+  installer tanpa memasang yt-dlp manual.
+- **Unduh & verifikasi otomatis saat build** — skrip
+  `src-tauri/scripts/fetch-ytdlp.mjs` (dijalankan `beforeBuildCommand` pada
+  `cargo tauri build`, bekerja di ketiga platform CI) mengganti placeholder
+  0-byte dengan biner asli pin **2026.12.12** (yt-dlp.exe / yt-dlp_linux /
+  yt-dlp_macos) yang diverifikasi SHA-256 terhadap `SHA2-256SUMS` resmi;
+  biner lokal yang sudah cocok tak diunduh ulang; build offline dapat
+  dilewati dengan `KILATDM_SKIP_YTDLP_FETCH=1`.
+- **Placeholder sidecar di repo** — berkas 0-byte `binaries/yt-dlp-<target
+  triple>` untuk tiga target (linux-gnu, apple-darwin, windows-msvc) agar
+  `tauri::generate_context!` lolos saat `cargo check` tanpa unduhan.
+- **Kredit lisensi** — biner yt-dlp domain publik (The Unlicense), dibundel
+  tanpa modifikasi; dicatat di README kilatdm-rs.
+- Test: pemisah PATH per-platform pada test kandidat ytdlp (hijau di
+  Windows); versi diseragamkan 2.0.0-beta.3 — **20 unit + 8 integrasi**.
+
 ## 2.0.0-beta.2 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
 Langkah v2.4 — **perilaku shell desktop: tautan eksternal + dialog simpan
@@ -56,10 +90,10 @@ headless browser pada viewport 320/375/768 px — nol overflow horizontal):
   panjang yang memaksa banyak gulir).
 - **Anti auto-zoom iOS Safari** — input di ≤620 px memakai 16 px (font <16 px
   memicu zoom paksa saat fokus).
-- **`100dvh`** pada `.app` dan dialog — tinggi akurat saat address bar
-  mobile menyusut/muncul (fallback `100vh` dipertahankan).
-- **Dialog** — footer tombol boleh melipat (`flex-wrap`) dan padding
-  16 px di ≤480 px; label detail 108→84 px di ponsel.
+- **`100dvh`** pada `.app` dan dialog — tinggi akurat saat address bar mobile
+  menyusut/muncul (fallback `100vh` dipertahankan).
+- **Dialog** — footer tombol boleh melipat (`flex-wrap`) dan padding 16 px di
+  ≤480 px; label detail 108→84 px di ponsel.
 - **Umpan balik sentuh** — tanpa kilat biru `-webkit-tap-highlight-color`,
   kartu task bereaksi saat disentuh (`:active`).
 - Task card lebih rapat di ≤480 px (padding & ikon menyusut).
