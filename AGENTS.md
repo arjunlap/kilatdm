@@ -1,0 +1,85 @@
+# AGENTS.md — KilatDM
+
+Panduan untuk agent AI (Codex, Jules, Copilot coding agent, Cursor, Claude Code, Cline, dll.).
+Baca seluruh file ini sebelum mengubah apa pun. Bahasa tugas/issue di repo ini: Indonesia.
+
+## Apa repo ini
+
+KilatDM — download manager sumber terbuka ala IDM, antarmuka bahasa Indonesia.
+Ada dua jalur paralel:
+
+| Jalur | Lokasi | Stack | Status |
+|---|---|---|---|
+| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.0-beta.1` sudah rilis; semua pekerjaan baru di sini |
+| v1 (legacy) | root (`app/`, `components/`, `lib/`) + `desktop/` (Electron) | Next.js 16 + React 19 + Electron 33 | Beku di `1.1.0`; hanya referensi/paritas — jangan tambah fitur |
+
+Engine v2 melayani UI dan HTTP API di `http://127.0.0.1:3010`; shell Tauri menunggu port itu
+lalu membuka jendela.
+
+## Perintah (jalankan di dalam `kilatdm-rs/`)
+
+```bash
+cargo test --all-targets                # test unit + integrasi — HARUS hijau sebelum setiap commit
+cargo build --release                   # binary engine
+cargo install tauri-cli --version "^2" --locked   # sekali, hanya untuk kerja shell/installer
+cd src-tauri && cargo tauri build       # installer (.exe/.AppImage/.deb/.rpm/.dmg)
+```
+
+Build Linux butuh: `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf`.
+
+Aplikasi web v1 (legacy): `npm install`, `npm run dev`, `npm run build`, `npm run lint`.
+
+Test berjalan offline tanpa secret (CI membuktikannya di 3 OS).
+
+## Peta arsitektur v2
+
+- `kilatdm-rs/src/` — engine + HTTP API: unduhan multi-koneksi adaptif, rotasi mirror,
+  penjadwal (`scheduledAt`), aturan per-situs (UA/Referer/header ekstra/maks koneksi per host),
+  diagnosa kegagalan bahasa Indonesia dengan saran konkret, grabber media (`POST /api/grab`:
+  X/Twitter via syndication CDN + cadangan fxtwitter, TikTok API mobile + cadangan tikwm,
+  HTML umum og:*/JSON-LD/pemindaian tautan, URL langsung, YouTube via `yt-dlp -J` eksternal),
+  penyajian berkas `GET /api/files/{id}` dengan HTTP Range, backup `GET|POST /api/backup`.
+  Semua fetch keluar melewati penahan SSRF bersama (pola host/IP + resolusi DNS, termasuk
+  URL akhir redirect).
+- `kilatdm-rs/ui/` — dashboard (index.html, styles.css, app.js) dilayani dari binary via
+  `include_str!`; tema gelap/terang, toast, responsif mobile (terverifikasi 320/375/768 px).
+- `kilatdm-rs/src-tauri/` — shell Tauri v2; ikon di `src-tauri/icons/`; konfigurasi bundle +
+  versi di `src-tauri/tauri.conf.json`.
+- Test: `cargo test --all-targets` (unit + integrasi; integrasi menjalankan engine lokal).
+
+## Konvensi
+
+- **Bahasa**: string UI, diagnosa error, entri CHANGELOG, issue = bahasa Indonesia.
+  Identifier/komentar kode = Inggris atau Indonesia, ikuti gaya kode sekitar.
+- **Stabilitas API**: perubahan bersifat aditif saja kecuali task menyatakan lain.
+- **Versi**: setiap langkah rilis, naikkan versi serempak di `kilatdm-rs/Cargo.toml` **dan**
+  berkas versi `src-tauri/` (`Cargo.toml` + `tauri.conf.json`). Root `package.json` adalah
+  jalur v1 — jangan sentuh untuk kerja v2.
+- **CHANGELOG.md**: entri baru di paling atas, format `## X.Y.Z — tanggal (jalur v2, kilatdm-rs/)`
+  + butir-butir konkret; ikuti gaya entri yang sudah ada.
+- Setiap perilaku engine baru dapat test; test integrasi yang ada adalah polanya.
+
+## Alur rilis (v2)
+
+1. Kerjakan di branch (atau `main` untuk perbaikan kecil bila punya akses); CI (`v2-rust.yml`)
+   menjalankan `cargo test --all-targets` + build release di ubuntu/windows/macos — wajib hijau.
+2. Naikkan versi + `CHANGELOG.md` dalam perubahan yang sama.
+3. Pemilik push tag `v2.x.y` → `release-tauri.yml` membangun 3 platform dan otomatis membuat
+   GitHub Release (prerelease) berisi semua installer. **Agent tidak boleh push tag tanpa
+   persetujuan eksplisit pemilik.**
+
+## Peta jalan / antrean tugas
+
+Ambil tugas dari atas ke bawah di issue terbuka; tiap issue ditulis self-contained
+(lingkup, kriteria selesai, cara verifikasi):
+
+- #1 — **beta.2**: perilaku shell desktop (tautan eksternal → browser sistem, dialog simpan native)
+- #2 — **beta.3**: bundling `yt-dlp` di installer
+- #3 — **2.0.0-stable**: penandatanganan paket (kredensial milik pemilik; agent siapkan plumbing)
+
+## Batasan
+
+- Jangan pernah commit secret, token, atau kredensial. Jangan tempel token di issue/PR.
+- Jangan edit `.github/workflows/*` kecuali task memintanya eksplisit.
+- Jangan ubah jalur v1 untuk kerja v2.
+- Pertahankan nada diagnosa user-facing berbahasa Indonesia (saran konkret, seperti yang ada).
