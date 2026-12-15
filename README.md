@@ -4,6 +4,8 @@ Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebi
 
 ![teknologi](https://img.shields.io/badge/Next.js-16-black) ![react](https://img.shields.io/badge/React-19-blue) ![electron](https://img.shields.io/badge/Electron-33-purple)
 
+> **v2 dalam pengembangan** — cabang [`v2`](https://github.com/arjunlap/kilatdm/tree/v2) memuat engine **Rust murni** (`kilatdm-rs/`: API-kompatibel, 9 test hijau, scaffold Tauri, CI 3 platform). Lihat [kilatdm-rs/README.md](https://github.com/arjunlap/kilatdm/blob/v2/kilatdm-rs/README.md).
+
 ![Tampilan utama KilatDM](https://kilatdm-0v7j.zai-ai.site/screenshots/dashboard.png)
 
 > Dashboard KilatDM: statistik langsung, grafik kecepatan real-time, dan progress bar multi-koneksi per berkas.
@@ -34,6 +36,11 @@ Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebi
 ## Fitur
 
 - **Unduhan multi-koneksi** dengan pemecahan Range: 1 file dibagi hingga 32 segmen paralel.
+- **Mirror multi-sumber** *(baru di 1.1.0)* — URL cadangan dirotasi otomatis saat segmen gagal; probe memilih mirror yang hidup.
+- **Penjadwal unduhan** *(baru di 1.1.0)* — mulai otomatis pada waktu yang ditentukan.
+- **Aturan per-situs** *(baru di 1.1.0)* — User-Agent/Referer/maks koneksi khusus untuk situs tertentu.
+- **Diagnosa gagal** *(baru di 1.1.0)* — setiap kegagalan disertai saran perbaikan berbahasa Indonesia.
+- **Ekspor/impor pengaturan** *(baru di 1.1.0)* — `/api/backup` untuk cadangan & pemulihan.
 - **Deteksi video otomatis (grabber)** — tempel URL di dialog unduhan baru, media terdeteksi langsung:
   - **X/Twitter**: varian MP4 semua resolusi + foto dari tweet (via syndication CDN),
   - **TikTok**: MP4 video+audio + musik latar + foto (via API mobile),
