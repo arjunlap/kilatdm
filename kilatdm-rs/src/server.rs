@@ -2,14 +2,15 @@
 //! /api/tasks (GET/POST), /api/tasks/{id} (PATCH/DELETE),
 //! /api/settings (GET/PUT), /api/demo (POST),
 //! plus /api/backup (GET/POST) — ekspor/impor setelan & daftar (fitur MDM).
-//! CORS longgar agar UI React versi lama bisa menunjuk server ini di dev.
+//! UI dashboard tersemat dilayani dari / (v2.1); CORS longgar agar UI React
+//! versi lama tetap bisa menunjuk server ini di dev.
 
 use std::sync::Arc;
 
 use axum::extract::{Path as AxPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
-use axum::{Json, Router};
+use axum::{Json, Router, response::IntoResponse};
 use serde::Deserialize;
 use serde_json::json;
 use tower_http::cors::CorsLayer;
@@ -33,25 +34,54 @@ fn err_from(e: &anyhow::Error) -> ApiError {
     err_pair(code, m)
 }
 
-pub async fn run(eng: Arc<Engine>, port: u16) -> anyhow::Result<()> {
-    let app = Router::new()
+/// Router API + UI tersemat — dipisah agar uji integrasi bisa memakai
+/// listener sendiri (port 0) tanpa mengetahui implementasi serving.
+pub fn app(eng: Arc<Engine>) -> Router {
+    Router::new()
         .route("/api/tasks", get(tasks_get).post(tasks_post))
         .route("/api/tasks/{id}", patch(task_patch).delete(task_delete))
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/demo", post(demo_post))
         .route("/api/backup", get(backup_get).post(backup_post))
         .route("/", get(index_get))
+        .route("/styles.css", get(css_get))
+        .route("/app.js", get(js_get))
         .layer(CorsLayer::permissive())
-        .with_state(eng);
+        .with_state(eng)
+}
+
+pub async fn run(eng: Arc<Engine>, port: u16) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app(eng)).await?;
     Ok(())
 }
 
-async fn index_get() -> axum::response::Html<&'static str> {
-    axum::response::Html(
-        "<!doctype html><meta charset='utf-8'><title>KilatDM v2</title><h1>KilatDM v2 — engine Rust murni</h1><p>API: <code>/api/tasks</code>, <code>/api/settings</code>, <code>/api/demo</code>, <code>/api/backup</code></p>",
+/// UI dashboard tersemat (kilatdm-rs/ui/) — satu sumber untuk server & Tauri.
+const UI_INDEX: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/index.html"));
+const UI_CSS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/styles.css"));
+const UI_JS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/app.js"));
+
+fn static_response(body: &'static str, content_type: &'static str) -> axum::response::Response {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, content_type),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
     )
+        .into_response()
+}
+
+async fn index_get() -> axum::response::Response {
+    static_response(UI_INDEX, "text/html; charset=utf-8")
+}
+
+async fn css_get() -> axum::response::Response {
+    static_response(UI_CSS, "text/css; charset=utf-8")
+}
+
+async fn js_get() -> axum::response::Response {
+    static_response(UI_JS, "text/javascript; charset=utf-8")
 }
 
 async fn tasks_get(State(eng): State<Arc<Engine>>) -> Json<TasksPayload> {

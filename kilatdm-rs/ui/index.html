@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KilatDM v2</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2322d3ee' d='M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar" id="sidebar">
+        <div class="logo">
+          <div class="logo-mark" data-icon="bolt"></div>
+          <div>
+            <div class="logo-name">Kilat<span>DM</span></div>
+            <div class="logo-sub">DOWNLOAD ACCELERATOR</div>
+          </div>
+        </div>
+        <nav id="nav"></nav>
+        <div class="sidebar-foot">
+          <button class="foot-btn" id="btn-theme" title="Mode terang"></button>
+          <button class="foot-btn" id="btn-settings" title="Pengaturan"></button>
+          <span class="foot-version">v2.0</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button
+            class="foot-btn menu-toggle"
+            id="btn-menu"
+            aria-label="Buka menu"
+          ></button>
+          <div class="search">
+            <span data-icon="search" data-size="15"></span>
+            <input
+              id="q"
+              placeholder="Cari nama file atau URL…"
+              autocomplete="off"
+            />
+          </div>
+          <div class="speed-pill" id="speed-pill">
+            <span class="bolt" data-icon="bolt" data-size="14"></span>
+            <span id="speed-val">0 B/s</span>
+            <span id="speed-limit"></span>
+          </div>
+          <button class="btn-primary" id="btn-add">
+            <span data-icon="plus" data-size="16"></span>
+            Unduhan Baru
+          </button>
+        </header>
+
+        <div class="content" id="content">
+          <div id="dashboard"></div>
+          <div class="section-head">
+            <span class="section-title" id="section-title">Semua unduhan</span>
+            <span class="section-count" id="section-count"></span>
+          </div>
+          <div class="task-list" id="task-list"></div>
+        </div>
+      </main>
+    </div>
+
+    <div class="toasts" id="toasts"></div>
+    <div id="dialog-root"></div>
+  </body>
+</html>

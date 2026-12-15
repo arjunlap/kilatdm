@@ -1,6 +1,6 @@
 [package]
 name = "kilatdm-desktop"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 edition = "2021"
 description = "KilatDM v2 — shell desktop Tauri di atas engine Rust murni"
 
@@ -9,5 +9,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tokio = { version = "1", default-features = false, features = ["net", "time"] }
 serde_json = "1"
 kilatdm = { path = ".." }

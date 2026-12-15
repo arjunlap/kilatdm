@@ -2,10 +2,10 @@
 
 Fondasi **KilatDM v2**: inti download manager yang ditulis ulang dari
 TypeScript ke **Rust murni** (tokio + reqwest/rustls + axum), tanpa runtime
-Node. Ini adalah langkah pertama jalur yang disepakati: engine Rust sekarang,
-shell **Tauri** berikutnya — UI React yang ada tetap dipakai.
+Node — kini termasuk **UI dashboard tersemat** (v2.1): dashboard vanilla JS
+di `ui/` yang dilayani langsung oleh engine di `/` dan dimuat jendela Tauri.
 
-Versi: `2.0.0-alpha.1` · Lisensi: MIT · Rust stable ≥ 1.85
+Versi: `2.0.0-alpha.2` · Lisensi: MIT · Rust stable ≥ 1.85
 
 ## Status porting
 
@@ -28,22 +28,26 @@ Versi: `2.0.0-alpha.1` · Lisensi: MIT · Rust stable ≥ 1.85
 | **Fitur MDM:** aturan per-situs (UA/Referer/header/maks koneksi) | ✅ |
 | **Fitur MDM:** diagnosa kegagalan berbahasa Indonesia | ✅ |
 | **Fitur MDM:** ekspor/impor setelan & daftar (`/api/backup`) | ✅ |
-| Grabber tautan (Twitter/X, YouTube, dll.) | ⏳ v2.1 |
-| Shell desktop (Tauri menggantikan Electron) | 🧩 scaffold siap (`src-tauri/` + CI job) — sematkan UI di v2.1 |
-| Build CI 3 platform | ⏳ v2.1 |
+| **v2.1:** UI dashboard tersemat (statistik, grafik kecepatan, dialog add/settings, tema) | ✅ |
+| **v2.1:** UI dilayani engine (`/`, `/styles.css`, `/app.js` — `include_str!`) + shell Tauri menunggu server siap | ✅ |
+| Grabber tautan (Twitter/X, YouTube, dll.) | ⏳ v2.2 |
+| Shell desktop (Tauri menggantikan Electron) | 🧩 UI tersemat berjalan di jendela Tauri; bundling & ikon menyusul |
+| Build CI 3 platform | ✅ |
 
 ## Bangun & jalankan
 
 ```bash
 cargo build --release
-# Server API (menggantikan backend Next.js):
+# Server + UI dashboard (menggantikan backend & UI Next.js):
 ./target/release/kilatdm serve --port 3001 --data storage
+# lalu buka http://127.0.0.1:3001
 # CLI:
 ./target/release/kilatdm add <url> [mirror2 ...] --name berkas --data storage
 ./target/release/kilatdm list --data storage
 ```
 
-Uji: `cargo test` — 5 unit + 4 integrasi (loopback penuh, tanpa jaringan).
+Uji: `cargo test` — 5 unit + 5 integrasi (loopback penuh, tanpa jaringan;
+termasuk serving UI tersemat + siklus API demo → pause → hapus).
 
 ## API (kontrak identik dengan v1 TS)
 
@@ -56,6 +60,7 @@ Uji: `cargo test` — 5 unit + 4 integrasi (loopback penuh, tanpa jaringan).
 | `/api/settings` | GET/PUT | field `speedLimitKBps` dipertahankan (kontrak lama) |
 | `/api/demo` | POST | `{sizeMB, name?}` |
 | `/api/backup` | GET/POST | ekspor/impor setelan + daftar (baru) |
+| `/`, `/styles.css`, `/app.js` | GET | UI dashboard tersemat (vanilla JS) |
 
 Field baru yang ditambahkan ke `task` (additive, UI lama mengabaikannya):
 `mirrors[]`, `scheduledAt`, `diagnosis`.
@@ -92,10 +97,10 @@ Binari release: ±7,2 MB (installer Electron v1: ±85 MB).
 
 ## Peta jalan ke rilis v2.0.0
 
-1. **Shell Tauri** — scaffold ada di `src-tauri/` (engine + API dalam satu
-   proses, jendela memuat `127.0.0.1:3010`); langkah berikutnya menyematkan
-   UI Next.js sebagai `frontendDist`.
-2. **Jembatan UI** — pasangkan field baru (mirrors, scheduledAt, diagnosis,
-   aturan per-situs) ke AddDialog/SettingsDialog/TaskItem.
-3. **Port grabber** — Twitter/X, YouTube (via yt-dlp eksternal), dst.
-4. **CI 3 platform** — workflow `v2-rust.yml` (test + build + artifact).
+1. ✅ **Engine Rust** — multi-koneksi adaptif, mirror, penjadwal, aturan
+   per-situs, diagnosa, backup.
+2. ✅ **UI tersemat (v2.1)** — dashboard vanilla JS di `ui/` dilayani engine
+   (statistik, grafik, dialog add/settings lengkap dengan field baru),
+   shell Tauri memuatnya dari server lokal.
+3. **Bundling Tauri** — ikon, installer, dan penandatanganan per platform.
+4. ⏳ **Port grabber (v2.2)** — Twitter/X, YouTube (via yt-dlp eksternal), dst.

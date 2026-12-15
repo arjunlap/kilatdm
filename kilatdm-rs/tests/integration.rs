@@ -181,3 +181,82 @@ async fn ssrf_blocks_loopback() {
         .to_string();
     assert!(err2.contains("internal") || err2.contains("privat"), "{err2}");
 }
+
+/// GET / harus mengembalikan UI dashboard tersemat, aset statis lengkap,
+/// dan siklus API utama (payload tasks + demo -> pause -> hapus) harus hidup.
+#[tokio::test]
+async fn server_serves_embedded_ui() {
+    let eng = Engine::new(temp_dir("ui"), false);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, kilatdm::server::app(eng)).await.unwrap();
+    });
+    let base = format!("http://{addr}");
+    let client = reqwest::Client::new();
+
+    // halaman utama + aset
+    let idx = client.get(&base).send().await.unwrap();
+    assert_eq!(idx.status(), StatusCode::OK);
+    assert!(
+        idx.headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .starts_with("text/html"),
+        "content-type / harus text/html"
+    );
+    let body = idx.text().await.unwrap();
+    assert!(body.contains("KilatDM"), "UI harus tersemat di binary");
+    assert!(body.contains("/app.js") && body.contains("/styles.css"));
+    for (path, marker) in [("/styles.css", "--bg"), ("/app.js", "/api/tasks")] {
+        let res = client.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+        assert!(res.text().await.unwrap().contains(marker), "{path}");
+    }
+
+    // payload tasks
+    let payload: serde_json::Value = serde_json::from_str(
+        &client
+            .get(format!("{base}/api/tasks"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(payload["tasks"].is_array(), "tasks harus array");
+    assert!(payload["globalSpeedBps"].is_number());
+    assert!(payload["totals"].is_object());
+
+    // siklus: tambah demo -> pause -> hapus
+    let demo = client
+        .post(format!("{base}/api/demo"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(serde_json::json!({ "sizeMB": 512, "name": "ui-test.bin" }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(demo.status(), StatusCode::OK);
+    let demo_body: serde_json::Value =
+        serde_json::from_str(&demo.text().await.unwrap()).unwrap();
+    let id = demo_body["task"]["id"].as_str().unwrap().to_string();
+
+    let patch = client
+        .patch(format!("{base}/api/tasks/{id}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(serde_json::json!({ "action": "pause" }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patch.status(), StatusCode::OK);
+
+    let del = client
+        .delete(format!("{base}/api/tasks/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::OK);
+}

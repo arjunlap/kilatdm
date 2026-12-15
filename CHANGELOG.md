@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0-alpha.2 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
+
+Langkah v2.1 — **UI dashboard tersemat** ke shell desktop:
+
+- **UI dashboard vanilla JS** (`kilatdm-rs/ui/`) — port 1:1 UI React v1:
+  statistik langsung, grafik kecepatan real-time, progress bar multi-segmen,
+  dialog Unduhan Baru (mirror + jadwal + demo) dan Pengaturan (slider koneksi,
+  batas kecepatan, aturan per-situs), tema gelap/terang, toasts.
+- **Dilayani langsung dari engine** — `/`, `/styles.css`, `/app.js` disematkan
+  ke binary via `include_str!`; tanpa Node, satu executable.
+- **Shell Tauri siap pakai** — jendela menunggu server siap sebelum dibuka;
+  `frontendDist` menunjuk UI tersemat (`../ui`).
+- Test integrasi baru: serving UI + siklus API (demo → pause → hapus).
+- Kontrak API & payload tidak berubah.
+
 ## 1.1.0 — 2026-12-15
 
 Port fitur MDM ke web/desktop (selaras dengan engine v2 Rust):
