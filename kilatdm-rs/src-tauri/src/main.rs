@@ -231,16 +231,24 @@ fn main() {
             let ready = tokio::time::timeout(
                 std::time::Duration::from_millis(1500),
                 async {
-                    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", PORT)).await?;
-                    let req = format!(
-                        "GET /api/tasks HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nConnection: close\r\n\r\n"
-                    );
-                    stream.write_all(req.as_bytes()).await?;
-                    let mut buf = Vec::new();
-                    stream.read_to_end(&mut buf).await?;
-                    Ok::<bool, std::io::Error>(
-                        String::from_utf8_lossy(&buf).contains("\"tasks\""),
-                    )
+                    // Kembalikan bool murni (bukan Result) agar cocok dengan
+                    // unwrap_or bila timeout habis.
+                    match tokio::net::TcpStream::connect(("127.0.0.1", PORT)).await {
+                        Ok(mut stream) => {
+                            let req = format!(
+                                "GET /api/tasks HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nConnection: close\r\n\r\n"
+                            );
+                            if stream.write_all(req.as_bytes()).await.is_err() {
+                                return false;
+                            }
+                            let mut buf = Vec::new();
+                            if stream.read_to_end(&mut buf).await.is_err() {
+                                return false;
+                            }
+                            String::from_utf8_lossy(&buf).contains("\"tasks\"")
+                        }
+                        Err(_) => false,
+                    }
                 },
             )
             .await
