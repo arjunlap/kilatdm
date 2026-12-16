@@ -83,7 +83,9 @@ jobs:
       - name: Buat SHA256SUMS.txt
         run: |
           cd dist
-          find . -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) | sort | xargs sha256sum > SHA256SUMS.txt
+          # ratakan dulu supaya `sha256sum -c` bekerja di folder installer pengguna
+          find . -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} . \;
+          find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) | sort | xargs sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attestasi provenance build (Sigstore — gratis, tanpa sertifikat berbayar)
