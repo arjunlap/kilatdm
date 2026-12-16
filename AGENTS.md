@@ -10,7 +10,7 @@ Ada dua jalur paralel:
 
 | Jalur | Lokasi | Stack | Status |
 |---|---|---|---|
-| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.1` **stable** dirilis (patch audit pasca-2.0.0: keamanan API lokal + 15 perbaikan engine/grabber/shell/UI). Semua pekerjaan baru di sini |
+| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.2` **stable** dirilis (paket kepercayaan gratis: `SHA256SUMS.txt` + attestasi Sigstore tiap release; audit akhir stabil lolos). Semua pekerjaan baru di sini |
 | v1 (legacy) | root (`app/`, `components/`, `lib/`) + `desktop/` (Electron) | Next.js 16 + React 19 + Electron 33 | Beku di `1.1.0`; hanya referensi/paritas — jangan tambah fitur |
 
 Engine v2 melayani UI dan HTTP API di `http://127.0.0.1:3010`; shell Tauri menunggu port itu

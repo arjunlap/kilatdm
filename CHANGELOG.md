@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.0.2 — 2026-12-16 (jalur v2, `kilatdm-rs/`)
+
+Rilis pertama dengan **paket kepercayaan gratis** — pengganti penandatanganan
+berbayar yang tidak tersedia (keputusan pemilik, issue #3) — plus audit akhir
+stabil. Engine tidak berubah dari 2.0.1; commit rilis ini hanya infrastruktur
+CI + dokumen, sehingga installer 2.0.2 identik isi dengan 2.0.1.
+
+- **Setiap release kini menyertakan `SHA256SUMS.txt`** — checksum SHA-256
+  seluruh installer, verifikasi `sha256sum -c SHA256SUMS.txt`.
+- **Attestasi provenance Sigstore** (`actions/attest-build-provenance@v2`,
+  permission job `id-token: write` + `attestations: write`) — bukti
+  kriptografis bahwa installer dibangun CI repo ini pada commit tertentu:
+  `gh attestation verify <installer> --repo arjunlap/kilatdm`.
+- **Body release otomatis** memuat instruksi verifikasi + penanda
+  prerelease benar (tag berisi `beta`/`alpha` → prerelease).
+- **Audit akhir stabil — semua lolos**:
+  - Paritas fitur v1 vs v2: 14/14 simbol fitur v1 terverifikasi di engine
+    (multi-koneksi Range, mirror, penjadwal, aturan per-situs, backup,
+    kategori, demo, `/api/files`, adaptif 429/5xx, retry, watchdog stall,
+    limiter, tasks.json, parser Range server).
+  - `cargo test`: 24 unit + 9 integrasi hijau.
+  - Smoke API 12/12: UI tersemat 200, siklus demo, **unduhan nyata**
+    (LICENSE GitHub) → `/api/files` 200 + Range 206, settings, backup,
+    pause/resume.
+  - Installer v2.0.1: 5/5 dapat diunduh dengan `content-length` cocok.
+
 ## 2.0.1 — 2026-12-16 (jalur v2, `kilatdm-rs/`)
 
 Hasil audit menyeluruh pasca-rilis 2.0.0 (engine, grabber, shell, UI):

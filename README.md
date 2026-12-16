@@ -88,7 +88,7 @@ Setiap release (dibangun setelah workflow terbaru) menyertakan `SHA256SUMS.txt` 
 
 ```bash
 sha256sum -c SHA256SUMS.txt                                                # cocokkan checksum installer
-gh attestation verify KilatDM_2.0.1_x64-setup.exe --repo arjunlap/kilatdm  # provenance (butuh gh CLI)
+gh attestation verify KilatDM_2.0.2_x64-setup.exe --repo arjunlap/kilatdm  # provenance (butuh gh CLI)
 ```
 
 > Praktik yang benar: paket hasil build (`.exe`, `.AppImage`, `.deb`, `.dmg`) **tidak di-commit** ke repo (bisa puluhan MB dan membuat kloning lambat). Semuanya selalu dibangun dari source lewat CI dan dilampirkan ke Releases/artifact.
