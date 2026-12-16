@@ -277,8 +277,15 @@ async function poll() {
   } catch {
     /* server belum siap; coba lagi */
   }
-  renderAll();
-  setTimeout(poll, 700);
+  // render dilindungi dan rescheduling dijamin: satu pengecualian render
+  // dulu menghentikan loop pembaruan selamanya tanpa jejak di UI.
+  try {
+    renderAll();
+  } catch (e) {
+    console.error('render gagal:', e);
+  } finally {
+    setTimeout(poll, 700);
+  }
 }
 
 async function doAction(id, action) {
@@ -495,13 +502,12 @@ function renderList() {
   }
   // Urutan grup mengikuti STATUS_ORDER: aktif -> antrian -> jeda -> gagal ->
   // batal -> selesai (paling bawah). Di dalam grup: unduhan berjalan urut
-  // tertua dulu (FIFO antrean), grup "selesai" terbaru dulu.
-  // Formula lama menegasi urutan sehingga hasilnya TERBALIK —
-  // antrian/jeda/gagal muncul sebelum yang sedang mengunduh, dan task
-  // "selesai" (kunci -completedAt) bercampur di tengah grup aktif.
+  // tertua dulu (FIFO antrean; kunci +createdAt menaik), grup "selesai"
+  // terbaru dulu (kunci -completedAt menurun).
   const sortKey = (t) =>
-    (STATUS_ORDER[t.status] ?? 9) * 1e13 -
-    (t.status === 'completed' ? t.completedAt ?? 0 : t.createdAt);
+    t.status === 'completed'
+      ? (STATUS_ORDER[t.status] ?? 9) * 1e13 - (t.completedAt ?? 0)
+      : (STATUS_ORDER[t.status] ?? 9) * 1e13 + t.createdAt;
   list = [...list].sort((a, b) => sortKey(a) - sortKey(b));
 
   $('section-count').textContent =
@@ -545,7 +551,7 @@ function renderList() {
       expanded.has(t.id) ? expanded.delete(t.id) : expanded.add(t.id);
       el.classList.toggle('expanded');
       el.querySelector('.task-detail-slot').innerHTML =
-        expanded.has(t.id) ? detailHtml(t) : '';
+        expanded.has(t.id) ? detailHtml(t, segCellsHtml(t)) : '';
     });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -578,6 +584,22 @@ function segFill(s, totalKnown) {
   if (!totalKnown) return 0;
   const len = s.end - s.start + 1;
   return Math.min(100, (s.received / len) * 100);
+}
+
+// Grid segmen untuk panel detail — dipakai dua jalur render (taskCard
+// dan toggle klik) supaya panel hasil klik langsung memuat grid segmen.
+function segCellsHtml(t) {
+  if (t.segments.length <= 1) return '';
+  const totalKnown = t.totalBytes > 0;
+  return `<div class="detail-row"><span class="detail-k">Segmen</span>
+      <span class="detail-v">${t.segments.length} bagian paralel</span></div>
+     <div class="seg-grid">${t.segments
+       .map((s, i) => {
+         const f = segFill(s, totalKnown);
+         return `<div class="seg-cell"><div class="seg-cell-top"><span>#${i + 1}</span><span>${f.toFixed(0)}%</span></div>
+           <div class="seg-cell-bar"><div class="seg-cell-fill" style="width:${f.toFixed(1)}%"></div></div></div>`;
+       })
+       .join('')}</div>`;
 }
 
 function taskCard(t) {
@@ -625,17 +647,7 @@ function taskCard(t) {
         .join('')
     : `<div class="seg"><div class="seg-fill" style="width:${done ? 100 : pct.toFixed(1)}%"></div></div>`;
 
-  const segCells = t.segments.length > 1
-    ? `<div class="detail-row"><span class="detail-k">Segmen</span>
-        <span class="detail-v">${t.segments.length} bagian paralel</span></div>
-       <div class="seg-grid">${t.segments
-         .map((s, i) => {
-           const f = segFill(s, totalKnown);
-           return `<div class="seg-cell"><div class="seg-cell-top"><span>#${i + 1}</span><span>${f.toFixed(0)}%</span></div>
-             <div class="seg-cell-bar"><div class="seg-cell-fill" style="width:${f.toFixed(1)}%"></div></div></div>`;
-         })
-         .join('')}</div>`
-    : '';
+  const segCells = segCellsHtml(t);
 
   const btn = (action, iconName, cls, title) =>
     `<button class="act-btn ${cls}" data-action="${action}" title="${title}" aria-label="${title}">${icon(iconName, 15)}</button>`;
@@ -711,10 +723,22 @@ function detailHtml(t, segCells = '') {
   );
 }
 
+function renderTopbar() {
+  // Pill kecepatan di topbar: dulu tidak pernah disentuh (selalu "0 B/s",
+  // batas kecepatan tak pernah tampil) meski datanya tersedia tiap poll.
+  const speedEl = $('speed-val');
+  if (!speedEl) return;
+  speedEl.textContent = formatSpeed(payload?.globalSpeedBps ?? 0);
+  const s = payload?.settings;
+  $('speed-limit').textContent =
+    s && s.speedLimitKBps > 0 ? ` · dibatasi ${formatSpeed(s.speedLimitKBps * 1024)}` : '';
+}
+
 function renderAll() {
   renderNav();
   renderDashboard();
   renderList();
+  renderTopbar();
 }
 
 /* ============ dialog: dasar ============ */

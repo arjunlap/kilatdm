@@ -553,9 +553,26 @@ async fn grab_twitter(cli: &reqwest::Client, page_url: &str) -> Result<GrabResul
     // Sumber B: manifest .vmap dari kartu tweet (jalur utama syndication)
     if sources.is_empty() {
         let bv = &je["card"]["binding_values"];
-        let vmap_url = bv["player_stream_url"]["string_value"]
-            .as_str()
-            .or(bv["cover_player_stream_url"]["string_value"].as_str())
+        // Syndication mengirim binding_values sebagai ARRAY {key, value}
+        // (yt-dlp juga menormalkan bentuk array → map). Pengindeksan ala
+        // object selalu Null sehingga jalur .vmap dulu mati diam-diam dan
+        // tweet video kartu selalu jatuh ke sumber C.
+        let bv_val = |name: &str| -> Option<&str> {
+            let entry: Option<&serde_json::Value> = if bv.is_array() {
+                bv.as_array().and_then(|arr| {
+                    arr.iter()
+                        .find(|e| e.get("key").and_then(|k| k.as_str()) == Some(name))
+                        .and_then(|e| e.get("value"))
+                })
+            } else {
+                bv.get(name)
+            };
+            entry
+                .and_then(|v| v.get("string_value"))
+                .and_then(|s| s.as_str())
+        };
+        let vmap_url = bv_val("player_stream_url")
+            .or(bv_val("cover_player_stream_url"))
             .unwrap_or("");
         if vmap_url.to_lowercase().ends_with(".vmap") {
             if let Ok(res) = cli
@@ -1124,7 +1141,11 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
         }
     }
 
-    let (urls, title, found_manifest) = scan_html_media(&html, page_url);
+    // Basis resolusi URL relatif = URL DOKUMEN akhir (setelah redirect),
+    // bukan URL mintaan — halaman via shortener/canonical redirect punya
+    // host/skema berbeda; dulu og:video & <video src> relatif mendarat di
+    // host lama yang mati.
+    let (urls, title, found_manifest) = scan_html_media(&html, &final_url);
     let mut notes = Vec::new();
     if urls.is_empty() {
         bail!(
@@ -1174,12 +1195,18 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
             })
             .unwrap_or_else(|| "media".into());
         let name_from_url = clean_name(&safe_decode(&name_from_path));
-        let filename = if name_from_url
-            .rsplit('.')
-            .next()
-            .map(|e| e.len() <= 5 && !e.is_empty())
-            .unwrap_or(false)
-        {
+        // Ada ekstensi hanya bila ada TITIK dan teks sesudahnya ≤5 char.
+        // rsplit('.').next() pada nama tanpa titik mengembalikan nama itu
+        // sendiri ("abc" → "ekstensi") sehingga nama tanpa ekstensi lolos
+        // dan tersimpan tanpa ekstensi di disk.
+        let has_ext = name_from_url
+            .rfind('.')
+            .map(|dot| {
+                let e = &name_from_url[dot + 1..];
+                !e.is_empty() && e.len() <= 5
+            })
+            .unwrap_or(false);
+        let filename = if has_ext {
             name_from_url
         } else {
             format!(

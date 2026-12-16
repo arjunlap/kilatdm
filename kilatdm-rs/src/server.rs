@@ -226,7 +226,12 @@ fn parse_range(header: Option<&str>, size: u64) -> RangeParse {
         }
         return RangeParse::Range(size.saturating_sub(n), size - 1);
     }
-    let start: u64 = s.parse().unwrap_or(0);
+    // Start > u64::MAX (angka >20 digit) tidak boleh diam-diam jadi 0 —
+    // dulu menghasilkan 206 berisi seluruh berkas, salah semantik dan bisa
+    // merusak klien yang melanjutkan unduhan berdasarkan offset mintaannya.
+    let Ok(start) = s.parse::<u64>() else {
+        return RangeParse::Unsatisfiable;
+    };
     let end: u64 = match e.parse::<u64>().ok() {
         Some(v) => v.min(size - 1),
         None => size - 1,
@@ -470,4 +475,44 @@ async fn backup_post(
     };
     let s = eng.update_settings(&patch);
     Ok(Json(json!({ "ok": true, "settings": s })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Start melebihi u64::MAX dulu dianggap 0 → server menjawab 206 dengan
+    /// seluruh berkas (salah semantik, bisa merusak klien resume).
+    #[test]
+    fn parse_range_start_overflow_tetap_416() {
+        assert!(matches!(
+            parse_range(Some("bytes=18446744073709551616-"), 8000),
+            RangeParse::Unsatisfiable
+        ));
+        // kasus normal tetap benar
+        assert!(matches!(
+            parse_range(Some("bytes=100-"), 8000),
+            RangeParse::Range(100, 7999)
+        ));
+        assert!(matches!(
+            parse_range(Some("bytes=100-199"), 8000),
+            RangeParse::Range(100, 199)
+        ));
+        // suffix tetap benar
+        assert!(matches!(
+            parse_range(Some("bytes=-500"), 8000),
+            RangeParse::Range(7500, 7999)
+        ));
+        // di luar ukuran → 416
+        assert!(matches!(
+            parse_range(Some("bytes=999999-"), 8000),
+            RangeParse::Unsatisfiable
+        ));
+        // tanpa header / unit lain → abaikan (berkas penuh 200)
+        assert!(matches!(parse_range(None, 8000), RangeParse::None));
+        assert!(matches!(
+            parse_range(Some("items=0-5"), 8000),
+            RangeParse::Ignored
+        ));
+    }
 }

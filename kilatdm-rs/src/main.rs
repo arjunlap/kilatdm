@@ -133,9 +133,12 @@ async fn main() -> Result<()> {
                 } else {
                     "-".to_string()
                 };
+                // Pemenggalan id di batas karakter, bukan byte — id dari
+                // tasks.json bisa non-ASCII; slicing byte dulu panic.
+                let short_id: String = t.id.chars().take(8).collect();
                 println!(
-                    "{:8}  {:12?}  {:>8}  {}",
-                    &t.id[..t.id.len().min(8)],
+                    "{:<8}  {:12?}  {:>8}  {}",
+                    short_id,
                     t.status,
                     pct,
                     t.filename

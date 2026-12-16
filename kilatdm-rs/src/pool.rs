@@ -85,7 +85,11 @@ pub(crate) async fn download_with_pool(
         last_grow_at: 0.0,
     }));
     let rr = Arc::new(AtomicUsize::new(0));
-    let mut handles = Vec::new();
+    // FuturesUnordered: join berurutan indeks menunda cancel — segmen awal
+    // yang masih retry-loop menahan await sampai habis percobaan, sementara
+    // segmen lain (sudah HardFail) terus menyedot bandwidth untuk task
+    // yang sudah pasti gagal.
+    let mut handles = futures_util::stream::FuturesUnordered::new();
     for (idx, seg0) in segs.iter().enumerate() {
         let w = SegWorker {
             idx,
@@ -104,10 +108,11 @@ pub(crate) async fn download_with_pool(
             seg_worker(eng2, t2, token2, pool2, rr2, urls2, path2, w).await
         }));
     }
-    // segmen pertama yang gagal permanen membatalkan sisanya via token
+    // segmen pertama yang gagal permanen membatalkan sisanya via token —
+    // hasil join diproses begitu selesai (bukan urutan spawn)
     let mut first_err: Option<anyhow::Error> = None;
-    for h in handles {
-        match h.await {
+    while let Some(joined) = handles.next().await {
+        match joined {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
                 if first_err.is_none() {
@@ -319,7 +324,52 @@ async fn attempt_stream(
         return AttemptOutcome::HardFail(format!("Server menolak permintaan (HTTP {status})"));
     }
     if status != 206 && ranged {
+        // Server tanpa dukungan Range tidak pernah dikirim header Range:
+        // satu-satunya kelanjutan yang benar adalah mengulang segmen ini
+        // dari byte 0. Dulu selamanya Retry (selalu 200 ditolak) sehingga
+        // satu guncangan jaringan = task gagal permanen tanpa progres.
+        if !supports_range && w.start == 0 && pos > w.start {
+            let discarded = w.received;
+            w.received = 0.0;
+            if f.seek(std::io::SeekFrom::Start(0)).await.is_err() {
+                return AttemptOutcome::Retry("Gagal seek ke awal berkas".to_string());
+            }
+            {
+                let mut g = t.lock().unwrap();
+                if let Some(s) = g.segments.get_mut(w.idx) {
+                    s.received = 0.0;
+                }
+                g.received_bytes = (g.received_bytes - discarded).max(0.0);
+                g.last_sample_bytes = g.received_bytes;
+                g.stall_since = now_ms();
+            }
+            return AttemptOutcome::Retry(
+                "Server tidak mendukung Range — segmen diulang dari awal".to_string(),
+            );
+        }
         return AttemptOutcome::Retry("Server mengabaikan Range (HTTP 200)".to_string());
+    }
+    if status == 206 {
+        // Verifikasi 206: badan harus benar dimulai dari pos. Server/proksi
+        // yang menjawab 206 dengan rentang lain menulis di offset salah
+        // berarti korupsi diam-diam.
+        if let Some(cr) = res
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+        {
+            let bad = cr
+                .strip_prefix("bytes ")
+                .and_then(|r| r.split(['-', '/']).next())
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|s| s != pos)
+                .unwrap_or(false);
+            if bad {
+                return AttemptOutcome::Retry(format!(
+                    "Server mengawali 206 di byte lain (Content-Range: {cr}) — rentang salah"
+                ));
+            }
+        }
     }
     let seg_len_v = seg_len(w.start, w.end);
     let mut stream = res.bytes_stream();

@@ -24,6 +24,7 @@ use kilatdm::ytdlp::{resolve_yt_dlp_from, ytdlp_candidates, YTDLP_ENV};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const PORT: u16 = 3010;
 
@@ -217,16 +218,40 @@ fn main() {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = kilatdm::server::run(eng, PORT).await {
             eprintln!("[kilatdm] server API gagal: {e}");
+            // Tanpa API lokal jendela hanya memuat halaman kosong (atau
+            // konten proses lain yang kebetulan menempati port) — keluar
+            // daripada menampilkan UI mati.
+            std::process::exit(1);
         }
     });
-    // Tunggu server siap agar jendela tidak memuat halaman kosong saat startup.
+    // Tunggu server siap; verifikasi identitas lewat GET /api/tasks agar
+    // proses asing yang menempati port 3010 tidak dianggap engine.
     tauri::async_runtime::block_on(async {
         for _ in 0..150 {
-            if tokio::net::TcpStream::connect(("127.0.0.1", PORT)).await.is_ok() {
+            let ready = tokio::time::timeout(
+                std::time::Duration::from_millis(1500),
+                async {
+                    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", PORT)).await?;
+                    let req = format!(
+                        "GET /api/tasks HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nConnection: close\r\n\r\n"
+                    );
+                    stream.write_all(req.as_bytes()).await?;
+                    let mut buf = Vec::new();
+                    stream.read_to_end(&mut buf).await?;
+                    Ok::<bool, std::io::Error>(
+                        String::from_utf8_lossy(&buf).contains("\"tasks\""),
+                    )
+                },
+            )
+            .await
+            .unwrap_or(false);
+            if ready {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
+        eprintln!("[kilatdm] engine tidak siap di 127.0.0.1:{PORT} — keluar");
+        std::process::exit(1);
     });
     tauri::Builder::default()
         // Harus pertama: proses kedua keluar dan callback ini berjalan

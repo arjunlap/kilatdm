@@ -946,9 +946,18 @@ impl Engine {
                 }
             }
             Err(e) => {
+                // Gagalkan hanya bila ini masih eksekusi yang terdaftar:
+                // pause→resume / cancel→retry memulai eksekusi baru dengan
+                // token lain; galat eksekusi lama (masih dalam jendela join
+                // beberapa ratus ms) tidak boleh menggagalkannya.
+                let current = {
+                    let map = self.tokens.lock().unwrap();
+                    map.get(&id)
+                        .map(|tk| Arc::ptr_eq(tk, &token))
+                        .unwrap_or(false)
+                };
                 let st = t.lock().unwrap().status;
-                // bila dibatalkan pengguna (pause/cancel), jangan timpa status
-                if !matches!(st, TaskStatus::Paused | TaskStatus::Canceled) {
+                if current && matches!(st, TaskStatus::Downloading | TaskStatus::Connecting) {
                     self.fail_task(&t, &e.to_string());
                 }
             }
@@ -1372,7 +1381,7 @@ pub fn filename_from_url(url: &str) -> String {
             .rsplit_once('.')
             .map(|(_, e)| format!(".{e}"))
             .unwrap_or_else(|| ".bin".to_string());
-        format!("{host}-{}{ext}", today())
+        sanitize_filename(&format!("{host}-{}{ext}", today()))
     } else {
         name
     }
@@ -1548,5 +1557,21 @@ mod tests {
             "fail_task harus membatalkan token worker"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn filename_host_ipv6_tanpa_karakter_terlarang() {
+        // Host literal IPv6 mengandung ':' — cabang fallback hostname dulu
+        // mengembalikan hasil tanpa sanitize_filename sehingga pra-alokasi
+        // berkas selalu gagal di Windows. Kini hasilnya dibersihkan.
+        let n = filename_from_url("https://[2001:db8::1]/download");
+        assert!(!n.contains(':'), "nama berkas mengandung ':' — {n}");
+        assert!(n.contains("2001"), "host hilang dari nama — {n}");
+        assert!(n.ends_with(".bin"), "ekstensi default hilang — {n}");
+        // URL biasa tetap utuh
+        assert_eq!(
+            filename_from_url("https://cdn.example.com/files/video.mp4"),
+            "video.mp4"
+        );
     }
 }
