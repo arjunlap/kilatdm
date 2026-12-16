@@ -493,10 +493,15 @@ function renderList() {
       (t) => t.filename.toLowerCase().includes(q) || t.url.toLowerCase().includes(q)
     );
   }
+  // Urutan grup mengikuti STATUS_ORDER: aktif -> antrian -> jeda -> gagal ->
+  // batal -> selesai (paling bawah). Di dalam grup: unduhan berjalan urut
+  // tertua dulu (FIFO antrean), grup "selesai" terbaru dulu.
+  // Formula lama menegasi urutan sehingga hasilnya TERBALIK —
+  // antrian/jeda/gagal muncul sebelum yang sedang mengunduh, dan task
+  // "selesai" (kunci -completedAt) bercampur di tengah grup aktif.
   const sortKey = (t) =>
-    t.status === 'completed'
-      ? -(t.completedAt ?? 0)
-      : -(STATUS_ORDER[t.status] ?? 9) * 1e13 - t.createdAt;
+    (STATUS_ORDER[t.status] ?? 9) * 1e13 -
+    (t.status === 'completed' ? t.completedAt ?? 0 : t.createdAt);
   list = [...list].sort((a, b) => sortKey(a) - sortKey(b));
 
   $('section-count').textContent =

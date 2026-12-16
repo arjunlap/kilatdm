@@ -88,6 +88,7 @@ Ambil tugas dari atas ke bawah di issue terbuka; tiap issue ditulis self-contain
   CI hijau; resolusi berlapis + `externalBin` + `beforeBuildCommand`) — **tinggal push tag
   `v2.0.0-beta.3` oleh pemilik** (tag `beta.2` tidak diperlukan — isinya ikut beta.3)
 - #3 — **2.0.0-stable**: ✅ dirilis tanpa tanda tangan (tag `v2.0.0`, badge Latest berpindah ke v2.0.0). Penandatanganan paket menyusul sebagai lanjutan (kredensial milik pemilik; agent siapkan plumbing)
+- Audit bug pasca-stable (dua putaran, seksi "Belum dirilis" di CHANGELOG): keamanan API lokal, data dir desktop, grabber/SSRF, `fail_task` zombie worker, urutan daftar UI, ekstensi nama panjang — ✅ diperbaiki, test hijau (22 unit + 9 integrasi)
 
 ## Batasan
 

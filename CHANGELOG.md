@@ -36,8 +36,23 @@ Hasil audit menyeluruh pasca-rilis 2.0.0 (engine, grabber, shell, UI):
   dibatalkan sebelum unduhan berjalan; `find_ytdlp` kini memakai
   resolusi berlapis yang sama dengan shell (env `KILATDM_YTDLP` →
   bundel → PATH).
-- Test: 21 unit + 9 integrasi (baru: CORS origin lokal, Content-
-  Disposition Unicode) — hijau di lokal; CI memverifikasi 3 OS.
+- **`fail_task` kini membatalkan token worker** — hasil audit lanjutan:
+  watchdog stall (tidak ada data >2 menit) menandai task Gagal, tetapi
+  token hanya dihapus dari map tanpa `cancel()`, sehingga worker segmen
+  lanjut berjalan sebagai "zombie" di latar belakang (menghabiskan
+  percobaan & bandwidth meski task sudah Gagal).
+- **Urutan daftar di dashboard diperbaiki** — formula sortir lama
+  (diwarisi dari v1) menegasi urutan status sehingga hasilnya terbalik:
+  antrian/jeda/gagal muncul sebelum yang sedang mengunduh, dan task
+  "selesai" bercampur di tengah daftar aktif. Kini grup mengikuti
+  STATUS_ORDER (aktif → antrian → jeda → gagal → batal → selesai paling
+  bawah; grup selesai terbaru dulu).
+- **Ekstensi nama berkas panjang dipertahankan** — batas 150 karakter
+  kini memotong stem saja; dulu nama 150+ karakter bisa kehilangan
+  `.zip`/`.pdf` di ujung sehingga berkas tanpa asosiasi tipe.
+- Test: 22 unit + 9 integrasi — hijau di lokal; CI memverifikasi 3 OS.
+  Regresi baru: fail_task membatalkan token worker, ekstensi nama
+  panjang, CORS origin lokal, Content-Disposition Unicode.
 
 ## 2.0.0 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 

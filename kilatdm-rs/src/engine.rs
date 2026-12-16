@@ -1075,7 +1075,14 @@ impl Engine {
             g.speed_bps = 0.0;
             g.id.clone()
         };
-        self.tokens.lock().unwrap().remove(&id);
+        // Hapus sekaligus BATALKAN token: fail_task bisa dipanggil saat worker
+        // masih hidup (watchdog stall 2 menit). Dulu token hanya dihapus dari
+        // map tanpa cancel() — worker lanjut berjalan sebagai "zombie" di
+        // latar belakang (menghabiskan percobaan & bandwidth) meski task
+        // sudah bertanda Gagal.
+        if let Some(tk) = self.tokens.lock().unwrap().remove(&id) {
+            tk.cancel();
+        }
         self.persist();
         self.ensure_queue();
     }
@@ -1285,7 +1292,30 @@ pub fn sanitize_filename(name: &str) -> String {
     if s.is_empty() {
         s = "unduhan".to_string();
     }
-    s.chars().take(150).collect()
+    // Batasi 150 karakter, tapi pertahankan ekstensi (maks 10 karakter):
+    // pemotongan buta pada nama panjang bisa membuang ".zip"/".pdf" di
+    // ujung sehingga berkas kehilangan asosiasi tipe.
+    if s.chars().count() > 150 {
+        let ext: Option<String> = match s.rsplit_once('.') {
+            // syarat stem tidak kosong: ".pdf" murni tetap dianggap tanpa ekstensi
+            Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.chars().count() <= 10 => {
+                Some(ext.to_string())
+            }
+            _ => None,
+        };
+        match ext {
+            Some(ext) => {
+                let budget = 150 - ext.chars().count() - 1;
+                let stem_len = s.len() - ext.len() - 1;
+                let stem: String = s[..stem_len].chars().take(budget).collect();
+                s = format!("{stem}.{ext}");
+            }
+            None => {
+                s = s.chars().take(150).collect();
+            }
+        }
+    }
+    s
 }
 
 /// Tanggal YYYY-MM-DD dari epoch (algoritma civil, tanpa crate tanggal).
@@ -1409,8 +1439,14 @@ mod tests {
         assert_eq!(sanitize_filename("com1"), "_com1");
         // titik di akhir tidak sah di Windows → dibuang
         assert_eq!(sanitize_filename("nama."), "nama");
+        // nama panjang: ekstensi tetap utuh, total tetap <= 150
         let long = sanitize_filename(&format!("{}{}", "a".repeat(200), ".bin"));
         assert_eq!(long.chars().count(), 150);
+        assert!(long.ends_with(".bin"), "ekstensi hilang saat pemotongan: {long}");
+        let long_noext = sanitize_filename(&"b".repeat(200));
+        assert_eq!(long_noext.chars().count(), 150);
+        let long_multibyte = sanitize_filename(&format!("{}{}", "é".repeat(200), ".pdf"));
+        assert!(long_multibyte.chars().count() <= 150 && long_multibyte.ends_with(".pdf"));
     }
 
     #[test]
@@ -1437,5 +1473,80 @@ mod tests {
         assert!(diagnose("Koneksi gagal (ENOTFOUND)").contains("DNS"));
         assert!(diagnose("Server menolak permintaan (HTTP 403)").contains("403"));
         assert!(diagnose("Server sibuk (HTTP 429)").contains("429"));
+    }
+
+    /// Watchdog stall memanggil fail_task saat worker masih hidup — token
+    /// harus ikut dibatalkan agar worker berhenti. Dulu token hanya dihapus
+    /// dari map: worker lanjut mengunduh sebagai "zombie" di latar belakang.
+    #[tokio::test]
+    async fn fail_task_menghentikan_worker() {
+        // server bisu: menerima TCP tapi tak pernah merespons —
+        // worker tersangkut menunggu jawaban (tidak mengunduh apa pun)
+        let lis = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = lis.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = lis.accept().await {
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    drop(sock);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!(
+            "kilatdm-failtask-{}-{}",
+            std::process::id(),
+            now_ms() as u64
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let eng = Engine::new(dir.clone(), true);
+        let id = "kfail-test-1".to_string();
+        let arc = Arc::new(Mutex::new(TaskShared {
+            id: id.clone(),
+            url: format!("http://{addr}/berkas.zip"),
+            mirrors: vec![],
+            filename: "berkas.zip".into(),
+            category: "arsip".into(),
+            status: TaskStatus::Queued,
+            total_bytes: 1024,
+            received_bytes: 0.0,
+            speed_bps: 0.0,
+            segments: vec![],
+            connections: 1,
+            supports_range: false,
+            mime: None,
+            error: None,
+            diagnosis: None,
+            demo: false,
+            demo_speed_bps: 0.0,
+            created_at: now_ms(),
+            started_at: None,
+            completed_at: None,
+            scheduled_at: None,
+            file_path: Some(dir.join("berkas.zip").to_string_lossy().into_owned()),
+            last_sample_bytes: 0.0,
+            stall_since: now_ms(),
+        }));
+        eng.tasks.write().unwrap().insert(id.clone(), arc.clone());
+        eng.ensure_queue();
+        // tunggu begin() mencapai Downloading (worker tersangkut di server bisu)
+        let mut token: Option<Arc<CancellationToken>> = None;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if let Some(tk) = eng.tokens.lock().unwrap().get(&id).cloned() {
+                if arc.lock().unwrap().status == TaskStatus::Downloading {
+                    token = Some(tk);
+                    break;
+                }
+            }
+        }
+        let token = token.expect("task tidak mencapai status Downloading");
+        assert!(!token.is_cancelled());
+        eng.fail_task(&arc, "uji watchdog stall");
+        assert_eq!(arc.lock().unwrap().status, TaskStatus::Failed);
+        assert!(
+            token.is_cancelled(),
+            "fail_task harus membatalkan token worker"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
