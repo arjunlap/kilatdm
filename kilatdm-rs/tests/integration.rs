@@ -541,3 +541,48 @@ async fn files_save_to_path_streams() {
         .unwrap_err();
     assert!(!err.to_string().is_empty(), "pesan demo kosong");
 }
+
+/// CORS dibatasi origin lokal: situs publik di browser pengguna tidak boleh
+/// memanggil API engine (mencegah situs mana pun menambah unduhan / membaca
+/// daftar berkas hasil unduhan). Origin localhost/127.0.0.1 tetap diizinkan.
+#[tokio::test]
+async fn cors_hanya_origin_lokal() {
+    let eng = Engine::new(temp_dir("cors"), true);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let eng2 = Arc::clone(&eng);
+    tokio::spawn(async move {
+        axum::serve(listener, kilatdm::server::app(eng2))
+            .await
+            .unwrap();
+    });
+    let base = format!("http://{addr}");
+    let client = reqwest::Client::new();
+
+    // origin asing → tanpa header allow-origin (permintaan cross-origin gagal di browser)
+    let res = client
+        .get(format!("{base}/api/tasks"))
+        .header(header::ORIGIN, "https://situs-jahat.example")
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+    assert!(
+        res.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(),
+        "origin asing tidak boleh diizinkan"
+    );
+
+    // origin lokal → diizinkan
+    let res = client
+        .get(format!("{base}/api/tasks"))
+        .header(header::ORIGIN, "http://localhost:3000")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        res.headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .and_then(|v| v.to_str().ok()),
+        Some("http://localhost:3000")
+    );
+}

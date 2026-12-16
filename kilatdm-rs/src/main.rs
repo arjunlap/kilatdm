@@ -36,10 +36,20 @@ fn data_dir(flags: &HashMap<String, String>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("storage"))
 }
 
+/// Host bind server API — default 127.0.0.1 (lokal saja, aman); `--host
+/// 0.0.0.0` untuk membuka ke jaringan (sadari risikonya: siapa pun di LAN
+/// dapat menambah unduhan / membaca berkas hasil unduhan).
+fn host(flags: &HashMap<String, String>) -> String {
+    flags
+        .get("host")
+        .cloned()
+        .unwrap_or_else(|| "127.0.0.1".to_string())
+}
+
 fn print_help() {
     println!("KilatDM v2 (engine Rust murni) {}", env!("CARGO_PKG_VERSION"));
     println!("Pakai:");
-    println!("  kilatdm serve [--port 3001] [--data storage] [--allow-private]");
+    println!("  kilatdm serve [--port 3001] [--host 127.0.0.1] [--data storage] [--allow-private]");
     println!("  kilatdm add <url> [mirror2 ...] [--name berkas] [--data storage]");
     println!("  kilatdm list [--data storage]");
     println!("  kilatdm version");
@@ -61,11 +71,11 @@ async fn main() -> Result<()> {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(3001);
             let eng = Engine::new(data_dir(&flags), flags.contains_key("allow-private"));
+            let h = host(&flags);
             println!(
-                "KilatDM v2 engine (Rust murni) — API: http://0.0.0.0:{}/api/tasks",
-                port
+                "KilatDM v2 engine (Rust murni) — API: http://{h}:{port}/api/tasks",
             );
-            kilatdm::server::run(eng, port).await
+            kilatdm::server::run_on(eng, &h, port).await
         }
         "add" => {
             let Some(url) = positional.first().cloned() else {

@@ -4,14 +4,14 @@
 //! plus /api/backup (GET/POST) — ekspor/impor setelan & daftar (fitur MDM),
 //! dan /api/grab (POST) — deteksi video/audio (YouTube via yt-dlp eksternal,
 //! X/Twitter, TikTok, halaman HTML, URL langsung).
-//! UI dashboard tersemat dilayani dari / (v2.1); CORS longgar agar UI React
-//! versi lama tetap bisa menunjuk server ini di dev.
+//! UI dashboard tersemat dilayani dari / ; bind default 127.0.0.1 dan CORS
+//! dibatasi origin lokal agar API tidak dapat dipanggil dari luar mesin.
 
 use std::sync::{Arc, LazyLock};
 
 use axum::body::Body;
 use axum::extract::{Path as AxPath, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router, response::IntoResponse};
@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, SeekFrom};
 use tokio_util::io::ReaderStream;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
 
 use crate::engine::Engine;
 use crate::grabber::{self, GrabResult, urlencode};
@@ -41,6 +41,35 @@ fn err_from(e: &anyhow::Error) -> ApiError {
     err_pair(code, m)
 }
 
+/// CORS hanya untuk origin lokal (UI dev React v1 di port lain tetap
+/// jalan) — situs publik di browser pengguna tidak boleh memanggil API
+/// engine lokal (mencegah CSRF: menambah unduhan/membaca daftar berkas).
+/// Klien non-browser (curl, webview same-origin) tidak terpengaruh.
+fn cors_layer() -> CorsLayer {
+    static ALLOWED: LazyLock<AllowOrigin> = LazyLock::new(|| {
+        AllowOrigin::predicate(|origin, _| {
+            let o = origin.to_str().unwrap_or("").to_ascii_lowercase();
+            o.starts_with("http://localhost:")
+                || o.starts_with("https://localhost:")
+                || o.starts_with("http://127.0.0.1:")
+                || o.starts_with("https://127.0.0.1:")
+                || o.starts_with("http://[::1]:")
+                || o == "http://localhost"
+                || o == "http://127.0.0.1"
+        })
+    });
+    CorsLayer::new()
+        .allow_origin(ALLOWED.clone())
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers(AllowHeaders::mirror_request())
+}
+
 /// Router API + UI tersemat — dipisah agar uji integrasi bisa memakai
 /// listener sendiri (port 0) tanpa mengetahui implementasi serving.
 pub fn app(eng: Arc<Engine>) -> Router {
@@ -55,12 +84,19 @@ pub fn app(eng: Arc<Engine>) -> Router {
         .route("/", get(index_get))
         .route("/styles.css", get(css_get))
         .route("/app.js", get(js_get))
-        .layer(CorsLayer::permissive())
+        .layer(cors_layer())
         .with_state(eng)
 }
 
+/// Jalankan server API. Default bind `127.0.0.1` — API mesin unduhan
+/// (menambah tugas, membaca berkas hasil unduhan) tidak boleh terbuka ke
+/// jaringan/LAN. `host` dikosongkan untuk default.
 pub async fn run(eng: Arc<Engine>, port: u16) -> anyhow::Result<()> {
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    run_on(eng, "127.0.0.1", port).await
+}
+
+pub async fn run_on(eng: Arc<Engine>, host: &str, port: u16) -> anyhow::Result<()> {
+    let listener = tokio::net::TcpListener::bind((host, port)).await?;
     axum::serve(listener, app(eng)).await?;
     Ok(())
 }

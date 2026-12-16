@@ -132,10 +132,88 @@ fn activate_bundled_ytdlp() {
     eprintln!("[kilatdm] yt-dlp bundel aktif: {}", bin.display());
 }
 
+/// Direktori data aplikasi per-pengguna — TIDAK boleh relatif terhadap CWD.
+/// Dulu "storage" relatif: saat diluncurkan dari Start Menu (CWD = folder
+/// Program Files) tulisan gagal karena butuh admin, dan antar peluncuran
+/// CWD bisa berubah sehingga tasks.json/unduhan “hilang”.
+/// Override manual via env `KILATDM_DATA` untuk kebutuhan pemindahan.
+fn app_data_dir() -> std::path::PathBuf {
+    if let Ok(base) = std::env::var("KILATDM_DATA") {
+        if !base.trim().is_empty() {
+            return std::path::PathBuf::from(base);
+        }
+    }
+    let fallback = std::path::PathBuf::from("storage");
+    if cfg!(windows) {
+        std::env::var("APPDATA")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|b| std::path::PathBuf::from(b).join("KilatDM"))
+            .unwrap_or(fallback)
+    } else if cfg!(target_os = "macos") {
+        std::env::var("HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|h| std::path::PathBuf::from(h).join("Library/Application Support/KilatDM"))
+            .unwrap_or(fallback)
+    } else {
+        let base = std::env::var("XDG_DATA_HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var("HOME")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|h| std::path::PathBuf::from(h).join(".local/share"))
+            });
+        base.map(|b| b.join("kilatdm")).unwrap_or(fallback)
+    }
+}
+
+/// Migrasi sekali jalan: bila folder data baru belum punya tasks.json tapi
+/// folder lama "storage" di CWD punya, salin seluruh isinya (tasks.json +
+/// unduhan) ke lokasi baru. Folder lama dibiarkan apa adanya (berkas lama
+/// tetap valid untuk path yang tersimpan). Idempoten: hanya jalan bila
+/// tasks.json belum ada di tujuan.
+fn migrate_legacy_storage(target: &std::path::Path) {
+    let legacy = std::path::Path::new("storage");
+    let dst_tasks = target.join("tasks.json");
+    let src_tasks = legacy.join("tasks.json");
+    if dst_tasks.exists() || !src_tasks.exists() {
+        return;
+    }
+    if copy_dir_recursive(legacy, target).is_err() {
+        eprintln!("[kilatdm] migrasi folder data lama gagal — data tetap di ./storage");
+    } else {
+        eprintln!(
+            "[kilatdm] data dipindahkan dari ./storage ke {}",
+            target.display()
+        );
+    }
+}
+
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &to)?;
+        } else {
+            std::fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     // Aktifkan yt-dlp bundel (bila ada) sebelum thread engine berjalan.
     activate_bundled_ytdlp();
-    let eng = Engine::new(std::path::PathBuf::from("storage"), false);
+    let data = app_data_dir();
+    migrate_legacy_storage(&data);
+    let eng = Engine::new(data, false);
     tauri::async_runtime::spawn(async move {
         if let Err(e) = kilatdm::server::run(eng, PORT).await {
             eprintln!("[kilatdm] server API gagal: {e}");

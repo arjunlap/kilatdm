@@ -922,6 +922,8 @@ impl Engine {
             }
         }
         if token.is_cancelled() {
+            // bersihkan entri token agar map tokens tidak tumbuh tanpa batas
+            self.tokens.lock().unwrap().remove(&id);
             return;
         }
         {
@@ -1268,6 +1270,18 @@ pub fn sanitize_filename(name: &str) -> String {
         }
     }
     let mut s = out.trim().to_string();
+    // Windows: nama berkas tak boleh berakhir titik, dan stem yang cocok
+    // nama perangkat (CON, NUL, COM1…) menyebabkan gagal buat berkas.
+    s = s.trim_end_matches('.').to_string();
+    let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    ) {
+        s = format!("_{s}");
+    }
     if s.is_empty() {
         s = "unduhan".to_string();
     }
@@ -1389,6 +1403,12 @@ mod tests {
         assert_eq!(sanitize_filename("  dua   spasi  "), "dua spasi");
         assert_eq!(sanitize_filename(""), "unduhan");
         assert_eq!(sanitize_filename("%41%42.bin"), "AB.bin");
+        // nama perangkat terlarang Windows → diberi prefiks agar bisa dibuat
+        assert_eq!(sanitize_filename("CON.txt"), "_CON.txt");
+        assert_eq!(sanitize_filename("nul"), "_nul");
+        assert_eq!(sanitize_filename("com1"), "_com1");
+        // titik di akhir tidak sah di Windows → dibuang
+        assert_eq!(sanitize_filename("nama."), "nama");
         let long = sanitize_filename(&format!("{}{}", "a".repeat(200), ".bin"));
         assert_eq!(long.chars().count(), 150);
     }

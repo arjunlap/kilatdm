@@ -189,6 +189,18 @@ fn client() -> Result<reqwest::Client> {
         .user_agent(UA)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
+        // redirect manual di tingkat policy: setiap hop diperiksa lapis 1
+        // SSRF (host/IP literal internal) — tanpa ini, URL publik yang
+        // me-redirect ke localhost/LAN akan di-fetch sebelum dicek.
+        .redirect(reqwest::redirect::Policy::custom(|att| {
+            if att.previous().len() >= 5 {
+                return att.error("terlalu banyak redirect");
+            }
+            match crate::ssrf::assert_public_url_sync(att.url().as_str()) {
+                Ok(()) => att.follow(),
+                Err(_) => att.error("redirect menuju host internal — ditolak (SSRF)"),
+            }
+        }))
         .build()?)
 }
 
@@ -1088,7 +1100,23 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
     if !ct.contains("html") && len > 3_000_000.0 {
         bail!("Berkas terlalu besar untuk diproses sebagai halaman.");
     }
-    let full = res.text().await?;
+    // Baca maksimal ±4 MB — server tanpa Content-Length (chunked) tidak
+    // boleh memuat berkas gigabyte ke memori.
+    const MAX_HTML_BYTES: usize = 4_000_000;
+    let full = {
+        use futures_util::StreamExt;
+        let mut buf: Vec<u8> = Vec::with_capacity(64 * 1024);
+        let mut stream = res.bytes_stream();
+        while let Some(c) = stream.next().await {
+            let c = c?;
+            if buf.len() >= MAX_HTML_BYTES {
+                break;
+            }
+            let take = (MAX_HTML_BYTES - buf.len()).min(c.len());
+            buf.extend_from_slice(&c[..take]);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    };
     let html: String = full.chars().take(3_000_000).collect();
     if !ct.contains("html") && !html.to_lowercase().contains("<html") && !html.to_lowercase().contains("<!doctype") {
         if ext_from_url(&final_url).is_empty() {
@@ -1194,15 +1222,31 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
 /* YouTube — via yt-dlp eksternal                                      */
 /* ------------------------------------------------------------------ */
 
-async fn find_ytdlp() -> Option<&'static str> {
+/// Cari biner yt-dlp — resolusi berlapis engine (`KILATDM_YTDLP` → bundel
+/// aplikasi → PATH) supaya identik dengan cara shell mengaktifkan bundel.
+async fn find_ytdlp() -> Option<std::path::PathBuf> {
+    if let Some(p) = crate::ytdlp::resolve_yt_dlp() {
+        // pastikan biner benar-benar bisa dijalankan (bukan berkas korup)
+        if tokio::process::Command::new(&p)
+            .arg("--version")
+            .output()
+            .await
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
+            return Some(p);
+        }
+    }
+    // cadangan: nama standar di PATH (yt-dlp / youtube-dl warisan)
     for bin in ["yt-dlp", "youtube-dl"] {
         if tokio::process::Command::new(bin)
             .arg("--version")
             .output()
             .await
-            .is_ok()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
         {
-            return Some(bin);
+            return Some(std::path::PathBuf::from(bin));
         }
     }
     None
@@ -1216,10 +1260,17 @@ async fn grab_youtube(page_url: &str) -> Result<GrabResult> {
              versi desktop KilatDM akan membundelnya otomatis."
         );
     };
-    let out = tokio::process::Command::new(bin)
-        .args(["-J", "--no-warnings", page_url])
-        .output()
-        .await?;
+    // kill_on_drop(true): bila timeout membatalkan future, proses yt-dlp
+    // ikut dihentikan — /api/grab tidak menggantung selamanya.
+    let out = tokio::time::timeout(
+        Duration::from_secs(90),
+        tokio::process::Command::new(bin)
+            .args(["-J", "--no-warnings", page_url])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| anyhow!("yt-dlp tidak merespons (>90 detik) — coba lagi nanti"))??;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).to_string();
         let lower = err.to_lowercase();

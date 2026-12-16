@@ -304,6 +304,13 @@ async fn attempt_stream(
                     "Ukuran file berubah di server ({total} → {real} byte). Hapus lalu unduh ulang."
                 ));
             }
+            // 416 padahal segmen belum lengkap: jangan tandai selesai
+            // (menghindari berkas korup diam-diam) — coba lagi.
+            if w.received < seg_len(w.start, w.end) - 0.5 {
+                return AttemptOutcome::Retry(
+                    "Server menolak rentang (HTTP 416) — coba lagi".to_string(),
+                );
+            }
             return AttemptOutcome::Done;
         }
         if status == 429 || status == 408 || status >= 500 {
@@ -489,7 +496,11 @@ fn headers_to_probe(h: &reqwest::header::HeaderMap) -> ProbeResult {
 }
 
 fn filename_from_disposition(cd: &str) -> Option<String> {
-    let lower = cd.to_lowercase();
+    // to_ascii_lowercase (bukan to_lowercase): panjang byte tetap sama,
+    // sehingga indeks `find` di versi kecil valid untuk memotong `cd`
+    // asli — to_lowercase bisa mengubah panjang byte (mis. 'İ') dan
+    // memotong di tengah karakter UTF-8 → panic.
+    let lower = cd.to_ascii_lowercase();
     if let Some(i) = lower.find("filename*=") {
         let rest = &cd[i + 10..];
         let rest = rest.split(';').next().unwrap_or(rest);
@@ -524,4 +535,29 @@ pub(crate) fn describe_err(e: &anyhow::Error) -> String {
         return format!("Koneksi gagal ({r})");
     }
     e.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Content-Disposition dengan karakter multi-byte sebelum filename*
+    /// tidak boleh memotong `cd` di tengah karakter UTF-8 (dulu panic:
+    /// to_lowercase() mengubah panjang byte, indeks `find` jadi salah).
+    #[test]
+    fn disposition_unicode_tidak_panik() {
+        let cd = "attachment; filename=İğüdşçé\u{301}kümé.mp4; filename*=UTF-8''hasil%20bersih.mp4";
+        let n = filename_from_disposition(cd);
+        assert_eq!(n.as_deref(), Some("hasil bersih.mp4"));
+        // pola umum tetap benar
+        assert_eq!(
+            filename_from_disposition("attachment; filename=\"laporan 2026.pdf\"").as_deref(),
+            Some("laporan 2026.pdf")
+        );
+        assert_eq!(
+            filename_from_disposition("ATTACHMENT; FILENAME*=UTF-8''A%20B.mkv").as_deref(),
+            Some("A B.mkv")
+        );
+        assert!(filename_from_disposition("attachment").is_none());
+    }
 }

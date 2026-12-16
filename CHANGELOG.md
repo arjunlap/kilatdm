@@ -1,5 +1,44 @@
 # Changelog
 
+## Belum dirilis — perbaikan keamanan & bug (jalur v2, `kilatdm-rs/`)
+
+Hasil audit menyeluruh pasca-rilis 2.0.0 (engine, grabber, shell, UI):
+
+- **Server API kini bind `127.0.0.1`** — sebelumnya `0.0.0.0`, seluruh API
+  (tambah unduhan, baca berkas hasil unduhan, ubah setelan) terbuka ke
+  LAN. CLI `serve` tetap bisa memilih `--host 0.0.0.0` bila memang
+  sengaja dibagikan.
+- **CORS dibatasi origin lokal** — sebelumnya permissive: situs mana pun
+  di browser pengguna dapat memanggil `http://127.0.0.1:3010` (menambah
+  unduhan, membaca daftar & isi berkas hasil unduhan).
+- **Redirect grabber diperiksa per hop (SSRF lapis 1)** — sebelumnya URL
+  publik yang me-redirect ke localhost/LAN di-fetch dulu baru dicek.
+- **Direktori data desktop per-pengguna** — Windows `%APPDATA%\KilatDM`,
+  macOS `~/Library/Application Support/KilatDM`, Linux
+  `~/.local/share/kilatdm`; override via env `KILATDM_DATA`. Sebelumnya
+  `storage` relatif CWD: diluncurkan dari Start Menu (CWD = folder
+  Program Files) penulisan gagal butuh admin, dan CWD antar peluncuran
+  bisa berubah sehingga tasks.json/unduhan "hilang". Migrasi otomatis
+  sekali jalan dari `./storage` lama.
+- **`/api/grab` YouTube dibatasi 90 detik** (`kill_on_drop`) — proses
+  yt-dlp yang macet tidak lagi menggantung endpoint selamanya.
+- **Halaman HTML grabber dibaca maksimal ±4 MB** — server tanpa
+  Content-Length (chunked) tidak lagi bisa membebani memori.
+- **`Content-Disposition` Unicode** — header dengan karakter multi-byte
+  sebelum `filename*` tidak lagi berisiko panic byte boundary
+  (`to_ascii_lowercase` — panjang byte konstan).
+- **Nama berkas terlarang Windows** (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
+  diberi prefiks `_` dan titik di akhir dibuang — unduhan bernama
+  `CON.txt` tidak lagi gagal dibuat.
+- **416 dengan segmen belum lengkap** kini di-retry, bukan ditandai
+  selesai — mencegah berkas korup diam-diam pada server janggal.
+- **Kebocoran kecil peta token** (`tokens`) ditutup pada jalur mulai yang
+  dibatalkan sebelum unduhan berjalan; `find_ytdlp` kini memakai
+  resolusi berlapis yang sama dengan shell (env `KILATDM_YTDLP` →
+  bundel → PATH).
+- Test: 21 unit + 9 integrasi (baru: CORS origin lokal, Content-
+  Disposition Unicode) — hijau di lokal; CI memverifikasi 3 OS.
+
 ## 2.0.0 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
 Rilis stabil pertama jalur v2 — gabungan seluruh langkah beta.1–beta.3:

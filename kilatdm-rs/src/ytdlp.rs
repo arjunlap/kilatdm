@@ -68,7 +68,7 @@ pub fn ytdlp_candidates(
 ) -> Vec<PathBuf> {
     let name = ytdlp_binary_name();
     let mut out: Vec<PathBuf> = Vec::new();
-    let mut push = |p: PathBuf, out: &mut Vec<PathBuf>| {
+    let push = |p: PathBuf, out: &mut Vec<PathBuf>| {
         if !out.contains(&p) {
             out.push(p);
         }
