@@ -133,4 +133,6 @@ jobs:
             dist/*.AppImage
             dist/*.deb
             dist/*.dmg
-          make_latest: "true"
+          # badge Latest milik rilis jalur v2 (release-tauri.yml)
+          # build v1 lama tidak boleh merebutnya lagi
+          make_latest: "false"
