@@ -69,12 +69,33 @@ jobs:
     needs: bundle
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Unduh semua artifact bundle
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Buat SHA256SUMS.txt
+        run: |
+          cd dist
+          find . -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attestasi provenance build (Sigstore — gratis, tanpa sertifikat berbayar)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/**/*.exe
+            dist/**/*.deb
+            dist/**/*.rpm
+            dist/**/*.AppImage
+            dist/**/*.dmg
+          show-summary: true
 
       - name: Buat / perbarui GitHub Release
         uses: softprops/action-gh-release@v2
@@ -83,11 +104,15 @@ jobs:
           body: |
             ## KilatDM ${{ github.ref_name }} — jalur v2 (engine Rust + UI tersemat + grabber)
 
-            Installer desktop v2 untuk tiga platform (belum ditandatangani):
+            Installer desktop v2 untuk tiga platform (belum ditandatangani — petunjuk tampilan pertama ada di [README](https://github.com/arjunlap/kilatdm#installer-belum-ditandatangani--tampilan-pertama)):
 
             - **Windows**: `KilatDM_…_x64-setup.exe` (NSIS) — SmartScreen: **More info → Run anyway**.
             - **Linux**: `.AppImage` (`chmod +x` lalu jalankan), `.deb` (`sudo dpkg -i …`), `.rpm`.
             - **macOS (Apple Silicon)**: `.dmg` — klik kanan → **Open** pada pembukaan pertama.
+
+            **Verifikasi integritas (gratis, tanpa tanda tangan):**
+            - Checksum: unduh `SHA256SUMS.txt` ke folder installer, lalu `sha256sum -c SHA256SUMS.txt`.
+            - Provenance Sigstore: `gh attestation verify <berkas-installer> --repo arjunlap/kilatdm`.
 
             Yang ada di v2: engine Rust murni (multi-koneksi adaptif, mirror, penjadwal,
             aturan per-situs, diagnosa Indonesia), UI dashboard tersemat di
@@ -102,5 +127,6 @@ jobs:
             dist/**/*.rpm
             dist/**/*.AppImage
             dist/**/*.dmg
+            dist/SHA256SUMS.txt
           draft: false
           prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}
