@@ -10,7 +10,7 @@ Ada dua jalur paralel:
 
 | Jalur | Lokasi | Stack | Status |
 |---|---|---|---|
-| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.0` **stable** dirilis (installer 3 platform tayang di Releases; sebelumnya beta.1→beta.3). Semua pekerjaan baru di sini |
+| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.1` **stable** dirilis (patch audit pasca-2.0.0: keamanan API lokal + 15 perbaikan engine/grabber/shell/UI). Semua pekerjaan baru di sini |
 | v1 (legacy) | root (`app/`, `components/`, `lib/`) + `desktop/` (Electron) | Next.js 16 + React 19 + Electron 33 | Beku di `1.1.0`; hanya referensi/paritas — jangan tambah fitur |
 
 Engine v2 melayani UI dan HTTP API di `http://127.0.0.1:3010`; shell Tauri menunggu port itu
@@ -88,7 +88,7 @@ Ambil tugas dari atas ke bawah di issue terbuka; tiap issue ditulis self-contain
   CI hijau; resolusi berlapis + `externalBin` + `beforeBuildCommand`) — **tinggal push tag
   `v2.0.0-beta.3` oleh pemilik** (tag `beta.2` tidak diperlukan — isinya ikut beta.3)
 - #3 — **2.0.0-stable**: ✅ dirilis tanpa tanda tangan (tag `v2.0.0`, badge Latest berpindah ke v2.0.0). Penandatanganan paket menyusul sebagai lanjutan (kredensial milik pemilik; agent siapkan plumbing)
-- Audit bug pasca-stable (dua putaran, seksi "Belum dirilis" di CHANGELOG): keamanan API lokal, data dir desktop, grabber/SSRF, `fail_task` zombie worker, urutan daftar UI, ekstensi nama panjang — ✅ diperbaiki, test hijau (22 unit + 9 integrasi)
+- Audit bug pasca-stable (dua putaran, CHANGELOG 2.0.1): keamanan API lokal, data dir desktop, grabber/SSRF, `fail_task` zombie worker, urutan daftar UI, ekstensi nama panjang + 15 perbaikan putaran kedua (fallback server tanpa Range, verifikasi Content-Range 206, jalur vmap syndication, readiness shell, dsb.) — ✅ dirilis sebagai **`2.0.1`** (tag `v2.0.1`, badge Latest pindah ke v2.0.1), test hijau (24 unit + 9 integrasi)
 
 ## Batasan
 

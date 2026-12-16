@@ -1,6 +1,6 @@
 # Changelog
 
-## Belum dirilis — perbaikan keamanan & bug (jalur v2, `kilatdm-rs/`)
+## 2.0.1 — 2026-12-16 (jalur v2, `kilatdm-rs/`)
 
 Hasil audit menyeluruh pasca-rilis 2.0.0 (engine, grabber, shell, UI):
 
@@ -50,9 +50,59 @@ Hasil audit menyeluruh pasca-rilis 2.0.0 (engine, grabber, shell, UI):
 - **Ekstensi nama berkas panjang dipertahankan** — batas 150 karakter
   kini memotong stem saja; dulu nama 150+ karakter bisa kehilangan
   `.zip`/`.pdf` di ujung sehingga berkas tanpa asosiasi tipe.
-- Test: 22 unit + 9 integrasi — hijau di lokal; CI memverifikasi 3 OS.
+- **Server tanpa dukungan Range kini bisa lanjut setelah putus** — satu
+  guncangan jaringan dulu membuat task gagal selamanya (retry selalu
+  menolak 200 tanpa fallback); kini segmen diulang dari byte 0 dengan
+  aman, progres tidak lagi buntu permanen.
+- **206 diverifikasi terhadap `Content-Range`** — server/proksi yang
+  menjawab 206 dengan rentang berbeda dulu menulis byte di offset salah
+  = korupsi diam-diam berkas; kini ditolak dan di-retry.
+- **Cancel antar segmen tanpa menunggu join berurutan** — segmen yang
+  gagal permanen langsung menghentikan sisanya via token; dulu cancel
+  menunggu segmen paling awal selesai retry-loop (bandwidth terbuang).
+- **Galat eksekusi basi tidak lagi menggagalkan eksekusi baru** —
+  pause→resume / cancel→retry cepat dulu bisa mati oleh galat run lama
+  yang masih menyusul; kini token eksekusi dibandingkan (`Arc::ptr_eq`)
+  sebelum gagal task.
+- **Nama host IPv6 disanitasi** — URL `https://[2001:db8::1]/download`
+  dulu menghasilkan nama berkas berisi `:` yang pasti gagal dibuat di
+  Windows; kini melalui `sanitize_filename` (regresi unit test).
+- **CLI `kilatdm list` tahan id non-ASCII** — pemenggalan id kini di
+  batas karakter, bukan byte (dulu panic bila tasks.json berisi id
+  hasil editan/alat lain).
+- **Start Range melebihi u64 di `/api/files` → 416** — dulu diam-diam
+  dianggap 0 dan menyajikan seluruh berkas sebagai 206 (regresi unit
+  test).
+- **Nama media tanpa ekstensi kini diberi ekstensi** — `rsplit('.')`
+  pada nama tanpa titik dulu menganggap nama itu sendiri ekstensi
+  (`/v/abc` tersimpan `abc`, bukan `abc.mp4`).
+- **URL relatif di halaman redirect kini benar** — resolusi og:video /
+  `<video src>` memakai URL dokumen akhir (pasca-redirect), bukan URL
+  mintaan; halaman via shortener tidak lagi menawarkan tautan mati.
+- **Jalur `.vmap` kartu tweet hidup kembali** — `card.binding_values`
+  dari syndication berbentuk ARRAY `{key, value}` (sesuai normalisasi
+  yt-dlp); pengindeksan ala object dulu selalu Null sehingga tweet
+  video berkartu selalu jatuh ke fallback fxtwitter.
+- **Shell desktop: readiness engine terverifikasi** — startup kini
+  memverifikasi identitas via `GET /api/tasks` (bukan sekadar TCP
+  connect): proses asing di port 3010 tidak lagi dianggap engine, dan
+  engine yang gagal start membuat aplikasi keluar alih-alih menampilkan
+  jendela kosong/konten asing.
+- **Pill kecepatan topbar hidup** — `#speed-val`/`#speed-limit` dulu
+  tidak pernah diperbarui (selalu "0 B/s", batas kecepatan tak tampil);
+  kini mengikuti data poll.
+- **Loop poll UI tahan pengecualian render** — satu error render dulu
+  menghentikan pembaruan UI selamanya (rejection tanpa jejak); kini
+  render dilindungi dan rescheduling dijamin (`finally`).
+- **Antrean FIFO tertua dulu** — grup aktif/antrian dulu tampil terbaru
+  di atas (sisa tanda negatif formula lama), bertentangan dengan
+  komentar dan perilaku antrean; kini menaik sesuai komentar.
+- **Grid segmen langsung tampil saat kartu diklik** — panel detail hasil
+  klik dulu tanpa grid segmen sampai tick render berikutnya.
+- Test: 24 unit + 9 integrasi — hijau di lokal; CI memverifikasi 3 OS.
   Regresi baru: fail_task membatalkan token worker, ekstensi nama
-  panjang, CORS origin lokal, Content-Disposition Unicode.
+  panjang, CORS origin lokal, Content-Disposition Unicode, start Range
+  overflow → 416, nama host IPv6.
 
 ## 2.0.0 — 2026-12-15 (jalur v2, `kilatdm-rs/`)
 
