@@ -66,16 +66,29 @@ File hasil unduhan disimpan di `storage/downloads/`.
 
 ## Mendapatkan versi desktop (Windows, Linux, macOS)
 
-1. Workflow **Build Desktop** (`.github/workflows/build-desktop.yml`) berjalan otomatis di setiap push ke `main` — tiga job paralel (Windows, Ubuntu, macOS) yang masing-masing:
-   - membangun Next.js (standalone),
-   - membuat aset ikon aplikasi (`icon.ico`, `icon.icns`, `icons/*.png`) lewat `desktop/assets/generate_icons.py`,
-   - membungkusnya dengan Electron + electron-builder,
-   - menghasilkan `KilatDM-Setup-1.0.0-x64.exe` + `.zip` (Windows), `KilatDM-1.0.0-x64.AppImage` + `.deb` (Linux), dan `KilatDM-1.0.0-x64.dmg` + `-arm64.dmg` (macOS).
-2. Semua paket digabung otomatis di tab **Releases**; hasil per-platform juga tersedia di tab **Actions → artifact**, atau di Release bila Anda membuat tag:
+**Cara termudah** — unduh installer terbaru dari [Releases](https://github.com/arjunlap/kilatdm/releases/latest). Jalur v2 (engine Rust + bundel `yt-dlp`, detail di [kilatdm-rs/README.md](kilatdm-rs/README.md)) tersedia sebagai:
+
+- **Windows**: `KilatDM_…_x64-setup.exe` (NSIS)
+- **Linux**: `.AppImage` / `.deb` / `.rpm`
+- **macOS (Apple Silicon)**: `.dmg`
+
+Semua dibangun otomatis oleh CI dari tag `v2*` (workflow `release-tauri.yml`) dan dilampirkan ke Release. Jalur v1 (Electron) tetap bisa dibangun lewat workflow **Build Desktop** (`.github/workflows/build-desktop.yml`) di setiap push ke `main` — paket per-platform juga tersedia di tab **Actions → artifact**.
+
+### Installer belum ditandatangani — tampilan pertama
+
+KilatDM dibangun dengan CI gratis **tanpa sertifikat tanda tangan berbayar**, jadi OS menampilkan peringatan sekali di awal — hal normal untuk aplikasi open source:
+
+- **Windows (SmartScreen)**: klik **More info → Run anyway**.
+- **macOS (Gatekeeper)**: klik kanan aplikasi → **Open** (pembukaan pertama saja); alternatif terminal: `xattr -cr /Applications/KilatDM.app`.
+- **Linux**: `.AppImage` → `chmod +x KilatDM_*.AppImage` lalu jalankan; `.deb` → `sudo dpkg -i KilatDM_*.deb`; `.rpm` → `sudo rpm -i KilatDM_*.rpm`.
+
+### Verifikasi integritas
+
+Setiap release (dibangun setelah workflow terbaru) menyertakan `SHA256SUMS.txt` dan **attestasi provenance** Sigstore — keduanya gratis, tanpa sertifikat berbayar:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0   # workflow otomatis melampirkan semua paket ke Release ini
+sha256sum -c SHA256SUMS.txt                                                # cocokkan checksum installer
+gh attestation verify KilatDM_2.0.1_x64-setup.exe --repo arjunlap/kilatdm  # provenance (butuh gh CLI)
 ```
 
 > Praktik yang benar: paket hasil build (`.exe`, `.AppImage`, `.deb`, `.dmg`) **tidak di-commit** ke repo (bisa puluhan MB dan membuat kloning lambat). Semuanya selalu dibangun dari source lewat CI dan dilampirkan ke Releases/artifact.
