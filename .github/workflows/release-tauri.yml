@@ -22,6 +22,9 @@ jobs:
             platform: linux
           - os: macos-latest
             platform: mac
+          # macos-15-intel: runner x86_64 gratis terakhir GitHub (tersedia s.d. Agustus 2027)
+          - os: macos-15-intel
+            platform: mac-intel
     defaults:
       run:
         working-directory: kilatdm-rs
@@ -111,6 +114,7 @@ jobs:
             - **Windows**: `KilatDM_…_x64-setup.exe` (NSIS) — SmartScreen: **More info → Run anyway**.
             - **Linux**: `.AppImage` (`chmod +x` lalu jalankan), `.deb` (`sudo dpkg -i …`), `.rpm`.
             - **macOS (Apple Silicon)**: `.dmg` — klik kanan → **Open** pada pembukaan pertama.
+            - **macOS (Intel)**: `.dmg …_x64.dmg` — klik kanan → **Open** pada pembukaan pertama.
 
             **Verifikasi integritas (gratis, tanpa tanda tangan):**
             - Checksum: unduh `SHA256SUMS.txt` ke folder installer, lalu `sha256sum -c SHA256SUMS.txt`.

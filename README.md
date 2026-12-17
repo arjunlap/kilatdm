@@ -71,6 +71,7 @@ File hasil unduhan disimpan di `storage/downloads/`.
 - **Windows**: `KilatDM_…_x64-setup.exe` (NSIS)
 - **Linux**: `.AppImage` / `.deb` / `.rpm`
 - **macOS (Apple Silicon)**: `.dmg`
+- **macOS (Intel)**: `.dmg …_x64.dmg`
 
 Semua dibangun otomatis oleh CI dari tag `v2*` (workflow `release-tauri.yml`) dan dilampirkan ke Release. Jalur v1 (Electron) tetap bisa dibangun lewat workflow **Build Desktop** (`.github/workflows/build-desktop.yml`) di setiap push ke `main` — paket per-platform juga tersedia di tab **Actions → artifact**.
 
@@ -88,7 +89,7 @@ Setiap release (dibangun setelah workflow terbaru) menyertakan `SHA256SUMS.txt` 
 
 ```bash
 sha256sum -c SHA256SUMS.txt                                                # cocokkan checksum installer
-gh attestation verify KilatDM_2.0.2_x64-setup.exe --repo arjunlap/kilatdm  # provenance (butuh gh CLI)
+gh attestation verify KilatDM_2.0.3_x64-setup.exe --repo arjunlap/kilatdm  # provenance (butuh gh CLI)
 ```
 
 > Praktik yang benar: paket hasil build (`.exe`, `.AppImage`, `.deb`, `.dmg`) **tidak di-commit** ke repo (bisa puluhan MB dan membuat kloning lambat). Semuanya selalu dibangun dari source lewat CI dan dilampirkan ke Releases/artifact.

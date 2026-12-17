@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.3 — 2026-12-18 (jalur v2, `kilatdm-rs/`)
+
+Paket **macOS Intel (x86_64)** — pelengkap arsitektur Mac. Engine dan shell
+tidak berubah dari 2.0.2; rilis ini murni menambah target bundling baru.
+
+- **Release kini menyertakan `KilatDM_…_x64.dmg`** untuk Mac Intel, di samping
+  `…_aarch64.dmg` untuk Apple Silicon — dibangun di runner `macos-15-intel`
+  (runner x86_64 gratis terakhir GitHub, tersedia s.d. Agustus 2027).
+- Sidecar `yt-dlp-x86_64-apple-darwin` ditambahkan sebagai placeholder;
+  `fetch-ytdlp.mjs` bersifat host-driven sehingga runner Intel otomatis
+  mengunduh `yt-dlp_macos` (biner universal2) dan memverifikasi SHA-256
+  terhadap `SHA2-256SUMS` sebelum bundling.
+- `SHA256SUMS.txt` dan attestasi provenance Sigstore otomatis mencakup DMG
+  Intel (glob `*.dmg` yang sudah ada).
+
 ## 2.0.2 — 2026-12-16 (jalur v2, `kilatdm-rs/`)
 
 Rilis pertama dengan **paket kepercayaan gratis** — pengganti penandatanganan
