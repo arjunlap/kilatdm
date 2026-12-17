@@ -214,7 +214,17 @@ fn main() {
     activate_bundled_ytdlp();
     let data = app_data_dir();
     migrate_legacy_storage(&data);
-    let eng = Engine::new(data, false);
+    // Engine::new men-spawn dua interval tick (sampling kecepatan 1 dtk +
+    // dinamika demo 250 ms) via tokio::spawn — WAJIB dipanggil di dalam
+    // konteks runtime Tokio (kontrak di engine.rs). Dulu dipanggil telanjang
+    // di sini: tokio::spawn panic "there is no reactor running" di thread
+    // main sebelum jendela terbuka, di semua platform desktop (bug terbawa
+    // sejak scaffold v2 pertama; laporan pertama: Mac Intel, v2.0.3). CI
+    // tidak menangkapnya karena CLI memakai #[tokio::main] dan test unit
+    // #[tokio::test] — keduanya menyediakan konteks runtime. block_on
+    // memasuki runtime global Tauri; dua tick berjalan di runtime yang sama
+    // dengan server API dan handler perintah shell.
+    let eng = tauri::async_runtime::block_on(async { Engine::new(data, false) });
     tauri::async_runtime::spawn(async move {
         if let Err(e) = kilatdm::server::run(eng, PORT).await {
             eprintln!("[kilatdm] server API gagal: {e}");
