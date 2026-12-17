@@ -1,6 +1,6 @@
 [package]
 name = "kilatdm-desktop"
-version = "2.0.3"
+version = "2.0.4"
 edition = "2021"
 description = "KilatDM v2 — shell desktop Tauri di atas engine Rust murni"
 
