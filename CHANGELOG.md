@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.0.4 — 2026-12-18 (jalur v2, `kilatdm-rs/`)
+
+Perbaikan kritis shell desktop: aplikasi **panic dan langsung mati saat
+startup di semua platform** — jendela tidak pernah muncul, proses berakhir
+seketika. Laporan pertama dari Mac Intel (v2.0.3, peluncuran via Terminal):
+`thread 'main' panicked … there is no reactor running, must be called from
+the context of a Tokio 1.x runtime` pada `engine.rs:209`. Engine dan UI
+tidak berubah — perbaikan shell murni.
+
+- **`Engine::new` kini dipanggil di dalam konteks runtime Tokio** — sejak
+  scaffold v2 pertama (alpha.1), `main()` shell desktop memanggil
+  `Engine::new(...)` secara telanjang, padahal `Engine::new` men-spawn dua
+  interval tick (sampling kecepatan 1 dtk + dinamika demo 250 ms) via
+  `tokio::spawn`, yang wajib berjalan di dalam runtime Tokio (kontrak sudah
+  tercatat di dokumen engine). Akibatnya seluruh installer desktop v2
+  (beta.1 s.d. 2.0.3, semua platform) selalu panic sebelum jendela terbuka.
+  CI tidak menangkapnya karena CLI engine memakai `#[tokio::main]` dan test
+  unit `#[tokio::test]` — keduanya menyediakan konteks runtime, sementara
+  `main()` Tauri tidak. Kini dibungkus
+  `tauri::async_runtime::block_on(async { Engine::new(...) })`: dua tick
+  berjalan di runtime global Tauri yang sama dengan server API dan handler
+  perintah shell. v2.0.4 adalah versi desktop pertama yang benar-benar bisa
+  dibuka.
+- Versi diserempakkan `2.0.4` di engine + shell (`Cargo.toml` ×2,
+  `tauri.conf.json`) dan footer UI; `Cargo.lock` diperbarui otomatis oleh
+  cargo saat build CI (hanya baris versi paket — pola yang sama dengan
+  beta.2).
+
 ## 2.0.3 — 2026-12-18 (jalur v2, `kilatdm-rs/`)
 
 Paket **macOS Intel (x86_64)** — pelengkap arsitektur Mac. Engine dan shell
@@ -228,8 +256,8 @@ native** (issue #1):
 - **Modul `files` baru di engine** — `save_endpoint_to_path()`: mengunduh
   endpoint `/api/files/{id}` ke berkas lokal, menulis bertahap, menghapus
   berkas parsial bila gagal di tengah, dan mengangkat pesan diagnosa server
-  (JSON `{"error": …}`, bahasa Indonesia). Shell tidak menambah dependensi
-  jaringan sendiri.
+  (JSON `{"error": …}`, bahasa Indonesia). Shell tidak menambah
+  dependensi jaringan sendiri.
 - **Instansi tunggal** — peluncuran kedua tidak lagi membuat jendela baru;
   jendela yang sudah ada dihadirkan (unminimize + fokus) via plugin
   single-instance Tauri.
