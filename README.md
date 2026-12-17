@@ -4,7 +4,7 @@ Kloning **Internet Download Manager (IDM)** yang dibangun ulang dari nol: **lebi
 
 ![teknologi](https://img.shields.io/badge/Next.js-16-black) ![react](https://img.shields.io/badge/React-19-blue) ![electron](https://img.shields.io/badge/Electron-33-purple)
 
-> **v2 (beta) di repo ini** — engine **Rust murni** + **UI dashboard tersemat** + **grabber media** + **simpan berkas** (`kilatdm-rs/`: API-kompatibel dengan v1, UI vanilla JS dilayani engine di `/` dan responsif di ponsel/tablet, tombol Deteksi YouTube/X/TikTok/HTML, `/api/files/{id}` dengan dukungan Range, shell Tauri dengan set ikon lengkap, 18 test hijau, CI 3 platform + workflow installer Tauri otomatis). Lihat [kilatdm-rs/README.md](https://github.com/arjunlap/kilatdm/blob/main/kilatdm-rs/README.md).
+> **v2 (beta) di repo ini** — engine **Rust murni** + **UI dashboard tersemat** + **grabber media** + **simpan berkas** (`kilatdm-rs/`: API-kompatibel dengan v1, UI vanilla JS dilayani engine di `/` dan responsif di ponsel/tablet, tombol Deteksi YouTube/X/TikTok/HTML, `/api/files/{id}` dengan dukungan Range, shell Tauri dengan set ikon lengkap, 33 test hijau (24 unit + 9 integrasi), CI 3 platform + workflow installer Tauri otomatis). Lihat [kilatdm-rs/README.md](https://github.com/arjunlap/kilatdm/blob/main/kilatdm-rs/README.md).
 
 ![Tampilan utama KilatDM](https://kilatdm-0v7j.zai-ai.site/screenshots/dashboard.png)
 
@@ -89,7 +89,7 @@ Setiap release (dibangun setelah workflow terbaru) menyertakan `SHA256SUMS.txt` 
 
 ```bash
 sha256sum -c SHA256SUMS.txt                                                # cocokkan checksum installer
-gh attestation verify KilatDM_2.0.3_x64-setup.exe --repo arjunlap/kilatdm  # provenance (butuh gh CLI)
+gh attestation verify KilatDM_2.0.4_x64-setup.exe --repo arjunlap/kilatdm  # provenance (butuh gh CLI)
 ```
 
 > Praktik yang benar: paket hasil build (`.exe`, `.AppImage`, `.deb`, `.dmg`) **tidak di-commit** ke repo (bisa puluhan MB dan membuat kloning lambat). Semuanya selalu dibangun dari source lewat CI dan dilampirkan ke Releases/artifact.
