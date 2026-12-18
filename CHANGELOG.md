@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.0.5 — 2026-12-18 (jalur v2, `kilatdm-rs/`)
+
+Tiga laporan pemilik pasca-rilis 2.0.4: dialog "Simpan file…" desktop gagal
+dengan `Command save_file_as not allowed by ACL`, hasil unduhan YouTube
+tanpa suara, dan tautan langsung zip/rar (MediaFire dkk.) ditolak dengan
+"Berkas terlalu besar untuk diproses sebagai halaman". Engine unduhan tidak
+berubah — perbaikan di shell Tauri dan lapisan grabber.
+
+- **Dialog simpan native kini berfungsi di installer desktop.** Perintah
+  shell Tauri buatan sendiri (`save_file_as`, `open_external`) tidak otomatis
+  diizinkan untuk origin remote — UI dilayani engine di
+  `http://127.0.0.1:3010`, dan capability `main` hanya memuat `core:default`.
+  `build.rs` kini mendaftarkan kedua perintah via `AppManifest::commands`
+  sehingga tauri-build men-generate permission `allow-save-file-as`/
+  `allow-open-external`, dan capability `main` menyebut keduanya eksplisit.
+- **Semua jenis berkas didukung di deteksi media.** Ekstensi URL tidak lagi
+  dibatasi daftar media: zip, rar, 7z, tar, iso, exe, msi, dmg, apk, deb,
+  rpm, AppImage, pdf, doc/x, dan kawan-kawannya kini dikenali sebagai
+  unduhan langsung (kategori arsip/program/dokumen sudah lama ada di engine —
+  grabber-nya yang menolak). Respons non-HTML (Content-Disposition
+  attachment / URL ber-ekstensi / besar & bukan teks) tidak lagi ditolak
+  "Berkas terlalu besar…", melainkan ditawarkan sebagai unduhan langsung.
+- **Pemindaian halaman mengenali tautan berkas.** Halaman semacam MediaFire
+  kini menyerahkan tautan langsung zip/rar/exe yang ditemukan di HTML —
+  dulu hanya video/audio yang muncul.
+- **YouTube: opsi bersuara ditonjolkan.** Urutan opsi kini video+audio →
+  audio → "video saja"; label gabungan diberi tanda "(bersuara)"; catatan
+  baru muncul bila video tidak menyediakan satu pun format gabungan
+  (resolusi tinggi YouTube memang hanya "video saja" — penggabungan
+  video+audio via ffmpeg menyusul).
+- Versi diserempakkan `2.0.5` di engine + shell (`Cargo.toml` ×2,
+  `tauri.conf.json`) dan footer UI; `Cargo.lock` diperbarui otomatis oleh
+  cargo saat build CI (pola yang sama dengan beta.2/2.0.4).
+
 ## 2.0.4 — 2026-12-18 (jalur v2, `kilatdm-rs/`)
 
 Perbaikan kritis shell desktop: aplikasi **panic dan langsung mati saat
