@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, SeekFrom};
 use tokio_util::io::ReaderStream;
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
 
 use crate::engine::Engine;
@@ -39,6 +40,26 @@ fn err_from(e: &anyhow::Error) -> ApiError {
         StatusCode::BAD_REQUEST
     };
     err_pair(code, m)
+}
+
+/// Respon JSON untuk `CatchPanicLayer` — tanpa ini, panic di handler
+/// memutus koneksi tanpa balasan sehingga UI hanya menampilkan "Tidak dapat
+/// menghubungi server" dan penyebabnya tidak terlihat. Dengan layer ini
+/// panic menjadi HTTP 500 JSON yang jelas dan tercatat di stderr.
+fn panic_json_response(err: Box<dyn std::any::Any + Send + 'static>) -> axum::response::Response {
+    let msg = if let Some(s) = err.downcast_ref::<&'static str>() {
+        (*s).to_string()
+    } else if let Some(s) = err.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "kesalahan internal tak terduga".to_string()
+    };
+    eprintln!("[kilatdm] handler panic: {msg}");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({ "error": format!("Kesalahan internal engine (panic): {msg}") })),
+    )
+        .into_response()
 }
 
 /// CORS hanya untuk origin lokal (UI dev React v1 di port lain tetap
@@ -85,6 +106,9 @@ pub fn app(eng: Arc<Engine>) -> Router {
         .route("/styles.css", get(css_get))
         .route("/app.js", get(js_get))
         .layer(cors_layer())
+        // Paling luar (dieksekusi pertama): panic di CORS/handler apa pun di
+        // bawahnya menjadi HTTP 500 JSON, bukan koneksi putus tanpa balasan.
+        .layer(CatchPanicLayer::custom(panic_json_response))
         .with_state(eng)
 }
 
@@ -149,9 +173,16 @@ async fn grab_post(
             "URL terlalu panjang (maks 2048 karakter)".into(),
         ));
     }
-    match grabber::grab_media(&body.url, eng.allow_private).await {
-        Ok(r) => Ok(Json(r)),
-        Err(e) => {
+    // Batas waktu total deteksi (yt-dlp sendiri 90 dtk + probe per tautan).
+    // Sumber sangat lambat tidak boleh menggantung tombol Deteksi selamanya.
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(180),
+        grabber::grab_media(&body.url, eng.allow_private),
+    )
+    .await
+    {
+        Ok(Ok(r)) => Ok(Json(r)),
+        Ok(Err(e)) => {
             let m = e.to_string();
             let lower = m.to_lowercase();
             let upstream = [
@@ -179,6 +210,10 @@ async fn grab_post(
                 m,
             ))
         }
+        Err(_) => Err(err_pair(
+            StatusCode::GATEWAY_TIMEOUT,
+            "Deteksi media melebihi 180 detik — sumber terlalu lambat. Coba lagi atau gunakan URL langsung.".into(),
+        )),
     }
 }
 
