@@ -10,7 +10,7 @@ Ada dua jalur paralel:
 
 | Jalur | Lokasi | Stack | Status |
 |---|---|---|---|
-| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.3` **stable** dirilis (macOS Intel `…_x64.dmg` + paket kepercayaan gratis: `SHA256SUMS.txt` + attestasi Sigstore tiap release). Semua pekerjaan baru di sini |
+| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.4` **stable** siap tag (perbaikan panic startup shell; macOS Intel `…_x64.dmg` + paket kepercayaan gratis: `SHA256SUMS.txt` + attestasi Sigstore tiap release). Semua pekerjaan baru di sini |
 | v1 (legacy) | root (`app/`, `components/`, `lib/`) + `desktop/` (Electron) | Next.js 16 + React 19 + Electron 33 | Beku di `1.1.0`; hanya referensi/paritas — jangan tambah fitur |
 
 Engine v2 melayani UI dan HTTP API di `http://127.0.0.1:3010`; shell Tauri menunggu port itu
@@ -52,7 +52,10 @@ Test berjalan offline tanpa secret (CI membuktikannya di 3 OS).
   asli pin `2026.12.12` (verifikasi SHA-256) oleh skrip `src-tauri/scripts/fetch-ytdlp.mjs`
   saat `cargo tauri build` (via `build.beforeBuildCommand` — tanpa langkah khusus di workflow).
   Shell mengaktifkan bundel otomatis saat start lewat `activate_bundled_ytdlp()` (direktori
-  bundel ditempel di awal `PATH` proses).
+  bundel ditempel di awal `PATH` proses). **Kontrak runtime: `Engine::new` wajib dipanggil di
+  dalam konteks runtime Tokio** — di shell dibungkus `tauri::async_runtime::block_on`
+  (lihat `src-tauri/src/main.rs`); CLI dan test unit mendapat konteks dari `#[tokio::main]`/
+  `#[tokio::test]`.
 - Test: `cargo test --all-targets` (unit + integrasi; integrasi menjalankan engine lokal).
 
 ## Konvensi
@@ -72,10 +75,11 @@ Test berjalan offline tanpa secret (CI membuktikannya di 3 OS).
 1. Kerjakan di branch (atau `main` untuk perbaikan kecil bila punya akses); CI (`v2-rust.yml`)
    menjalankan `cargo test --all-targets` + build release di ubuntu/windows/macos — wajib hijau.
 2. Naikkan versi + `CHANGELOG.md` dalam perubahan yang sama.
-3. Pemilik push tag `v2.x.y` → `release-tauri.yml` membangun 3 platform dan otomatis membuat
-   GitHub Release (prerelease) berisi semua installer. **Agent tidak boleh push tag tanpa
-   persetujuan eksplisit pemilik.** Unduhan yt-dlp bundel terjadi otomatis saat build via
-   `beforeBuildCommand` — tidak ada langkah khusus di workflow release.
+3. Pemilik push tag `v2.x.y` → `release-tauri.yml` membangun 4 platform (win/linux/mac/
+   mac-intel) dan otomatis membuat GitHub Release (prerelease bila tag mengandung `beta`/
+   `alpha`) berisi semua installer. **Agent tidak boleh push tag tanpa persetujuan eksplisit
+   pemilik.** Unduhan yt-dlp bundel terjadi otomatis saat build via `beforeBuildCommand` —
+   tidak ada langkah khusus di workflow release.
 
 ## Peta jalan / antrean tugas
 
@@ -89,6 +93,14 @@ Ambil tugas dari atas ke bawah di issue terbuka; tiap issue ditulis self-contain
   `v2.0.0-beta.3` oleh pemilik** (tag `beta.2` tidak diperlukan — isinya ikut beta.3)
 - #3 — **2.0.0-stable**: ✅ dirilis tanpa tanda tangan (tag `v2.0.0`, badge Latest berpindah ke v2.0.0). Penandatanganan paket menyusul sebagai lanjutan (kredensial milik pemilik; agent siapkan plumbing)
 - Audit bug pasca-stable (dua putaran, CHANGELOG 2.0.1): keamanan API lokal, data dir desktop, grabber/SSRF, `fail_task` zombie worker, urutan daftar UI, ekstensi nama panjang + 15 perbaikan putaran kedua (fallback server tanpa Range, verifikasi Content-Range 206, jalur vmap syndication, readiness shell, dsb.) — ✅ dirilis sebagai **`2.0.1`** (tag `v2.0.1`, badge Latest pindah ke v2.0.1), test hijau (24 unit + 9 integrasi)
+- **2.0.3** — paket macOS Intel: ✅ dirilis (tag `v2.0.3`, 7 installer — `…_x64.dmg` masuk
+  SHA256SUMS + attestasi; commit `fd3e871`)
+- **2.0.4** — perbaikan kritis startup shell desktop: panic `"there is no reactor running"`
+  di thread main sejak scaffold pertama — `Engine::new` dipanggil di luar runtime Tokio oleh
+  `main()` (laporan pertama: Mac Intel 2.0.3, `engine.rs:209`; semua installer desktop 2.x
+  terdampak). Kini dibungkus `tauri::async_runtime::block_on` (commit `f9eb2f06`); versi
+  diserempakkan 2.0.4 di 7 titik + CHANGELOG — ✅ kode di `main`; **tinggal tag `v2.0.4`
+  oleh pemilik**
 
 ## Batasan
 
