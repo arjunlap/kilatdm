@@ -93,7 +93,14 @@ pub async fn assert_public_url(url: &str, allow_private: bool) -> Result<()> {
     let parsed = reqwest::Url::parse(url)?;
     let host = parsed.host_str().unwrap_or("").to_string();
     let port = parsed.port_or_known_default().unwrap_or(80);
-    let addrs = tokio::net::lookup_host((host.as_str(), port)).await?;
+    // Resolver macet bisa menggantung deteksi puluhan detik per tautan —
+    // batasi 8 detik; DNS lebih lambat diperlakukan seperti gagal.
+    let addrs = tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        tokio::net::lookup_host((host.as_str(), port)),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("timeout resolusi DNS {host} (>8 detik) — server DNS mungkin bermasalah"))?;
     for a in addrs {
         if is_forbidden_ip(a.ip()) {
             bail!(
