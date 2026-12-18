@@ -56,10 +56,22 @@ const MEDIA_EXTS: &[&str] = &[
     "ogg", "opus", "flac", "wav", "aac", "wma",
 ];
 
+/// Ekstensi halaman web — URL berakhiran ini tetap diperlakukan sebagai
+/// halaman untuk di-scrape, bukan berkas unduhan langsung.
+const PAGE_EXTS: &[&str] = &[
+    "html", "htm", "shtml", "php", "asp", "aspx", "jsp", "do", "action",
+    "cgi", "pl", "py", "rb",
+];
+
 fn is_media_ext(e: &str) -> bool {
     MEDIA_EXTS.contains(&e.to_lowercase().as_str())
 }
 
+/// Ekstensi dari komponen terakhir jalur URL — SEMUA ekstensi berkas dihitung
+/// (zip, rar, 7z, exe, apk, dmg, pdf, …), kecuali ekstensi halaman web.
+/// Dulu hanya MEDIA_EXTS yang diterima: tautan langsung zip/rar/exe lolos ke
+/// jalur "halaman HTML" dan berakhir ditolak — "Berkas terlalu besar untuk
+/// diproses sebagai halaman" (laporan pemilik: MediaFire dkk., v2.0.4).
 fn ext_from_url(url: &str) -> String {
     let Ok(u) = reqwest::Url::parse(url) else {
         return String::new();
@@ -70,7 +82,11 @@ fn ext_from_url(url: &str) -> String {
         return String::new();
     };
     let ext = name[dot + 1..].to_lowercase();
-    if ext.len() <= 5 && !ext.is_empty() && is_media_ext(&ext) {
+    let terlihat_berkas = !ext.is_empty()
+        && ext.len() <= 8
+        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && !PAGE_EXTS.contains(&ext.as_str());
+    if terlihat_berkas {
         ext
     } else {
         String::new()
@@ -1043,7 +1059,7 @@ fn scan_html_media(html: &str, page_url: &str) -> (Vec<String>, Option<String>, 
     // 3) JSON-LD VideoObject contentUrl
     static RE_LD: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
-            r#"(?i)"contentUrl"\s*:\s*"([^"]+\.(?:mp4|webm|m4v|m4a|mp3|mov|ogg)[^"]*)""#,
+            r#"(?i)"contentUrl"\s*:\s*"([^"]+\.(?:mp4|webm|m4v|m4a|mp3|mov|ogg|zip|rar|7z|exe|apk|pdf|dmg)[^"]*)""#,
         )
         .unwrap()
     });
@@ -1051,10 +1067,12 @@ fn scan_html_media(html: &str, page_url: &str) -> (Vec<String>, Option<String>, 
         push(&safe_decode(&m[1]), &mut urls);
     }
 
-    // 4) Pemindaian tautan media langsung
+    // 4) Pemindaian tautan media + berkas langsung — ekstensi arsip/program/
+    //    dokumen ikut dikenali agar halaman semacam MediaFire menyerahkan
+    //    tautan langsung zip/rar/exe-nya, bukan cuma video/audio.
     static RE_LINK: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
-            r#"(?i)https?://[^"'\\\s<>)]+?\.(?:mp4|m4v|webm|mkv|mov|m4a|mp3|ogg|opus|flac|wav|ts)(?:\?[^"'\\\s<>)]*)?"#,
+            r#"(?i)https?://[^"'\\\s<>)]+?\.(?:mp4|m4v|webm|mkv|mov|avi|wmv|flv|ts|m4a|mp3|ogg|opus|flac|wav|aac|wma|zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|cab|exe|msi|msix|dmg|apk|deb|rpm|appimage|pkg|jar|pdf|doc|docx|xls|xlsx|ppt|pptx|epub|csv|txt)(?:\?[^"'\\\s<>)]*)?"#,
         )
         .unwrap()
     });
@@ -1114,8 +1132,28 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<f64>().ok())
         .unwrap_or(0.0);
-    if !ct.contains("html") && len > 3_000_000.0 {
-        bail!("Berkas terlalu besar untuk diproses sebagai halaman.");
+    // Respons non-HTML → kemungkinan besar berkas unduhan langsung. Dulu
+    // apa pun yang bukan HTML dan >3 MB langsung ditolak ("Berkas terlalu
+    // besar untuk diproses sebagai halaman") — tautan langsung zip/rar/exe
+    // (MediaFire dkk.) gagal total. Kini: bila mengirim Content-Disposition
+    // attachment, ber-ekstensi berkas di URL akhir, atau besar & bukan teks,
+    // ditawarkan sebagai unduhan langsung (semua ekstensi didukung).
+    if !ct.contains("html") {
+        let attachment = res
+            .headers()
+            .get(reqwest::header::CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.to_lowercase().contains("attachment"))
+            .unwrap_or(false);
+        if attachment
+            || !ext_from_url(&final_url).is_empty()
+            || (len > 3_000_000.0 && !ct.starts_with("text/"))
+        {
+            return direct_file_grab(cli, &final_url).await;
+        }
+        if len > 3_000_000.0 {
+            bail!("Berkas terlalu besar untuk diproses sebagai halaman.");
+        }
     }
     // Baca maksimal ±4 MB — server tanpa Content-Length (chunked) tidak
     // boleh memuat berkas gigabyte ke memori.
@@ -1136,9 +1174,13 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
     };
     let html: String = full.chars().take(3_000_000).collect();
     if !ct.contains("html") && !html.to_lowercase().contains("<html") && !html.to_lowercase().contains("<!doctype") {
-        if ext_from_url(&final_url).is_empty() {
-            bail!("URL bukan halaman HTML dan bukan berkas media langsung.");
+        // Bukan HTML dan tidak terlihat seperti halaman: bila URL ber-
+        // ekstensi berkas (mis. .json/.csv kecil) tawarkan unduhan langsung;
+        // selain itu benar-benar bukan halaman yang bisa dibaca.
+        if !ext_from_url(&final_url).is_empty() {
+            return direct_file_grab(cli, &final_url).await;
         }
+        bail!("URL bukan halaman HTML dan bukan berkas media langsung.");
     }
 
     // Basis resolusi URL relatif = URL DOKUMEN akhir (setelah redirect),
@@ -1173,14 +1215,18 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
             || audio_exts.contains(&ext_raw.as_str())
         {
             "audio"
-        } else {
+        } else if is_media_ext(&ext_raw) || probe_mime.starts_with("video/") {
             "video"
+        } else {
+            "file"
         };
         let mime_kind = ext_from_mime(&probe_mime);
         let final_ext = if !ext_raw.is_empty() {
             ext_raw
         } else if !mime_kind.is_empty() {
             mime_kind
+        } else if kind == "file" {
+            "bin".to_string()
         } else {
             "mp4".to_string()
         };
@@ -1222,14 +1268,15 @@ async fn grab_html(cli: &reqwest::Client, page_url: &str, allow_private: bool) -
         let size_lbl = size
             .map(|s| format!(" · {}", format_size(s)))
             .unwrap_or_else(|| " · siap unduh".to_string());
+        let kind_lbl = match kind {
+            "audio" => "audio",
+            "video" => "video",
+            _ => "berkas",
+        };
         items.push(GrabOption {
             url: u,
             filename,
-            label: format!(
-                "{} · {}{size_lbl}",
-                final_ext.to_uppercase(),
-                if kind == "audio" { "audio" } else { "video" }
-            ),
+            label: format!("{} · {}{size_lbl}", final_ext.to_uppercase(), kind_lbl),
             ext: final_ext,
             mime: probe.and_then(|(_, m)| m).filter(|m: &String| !m.is_empty()),
             size_bytes: size,
@@ -1367,7 +1414,7 @@ async fn grab_youtube(page_url: &str) -> Result<GrabResult> {
 
     let mut items = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for f in prog.iter().chain(vonly.iter()).chain(aonly.iter()) {
+    for f in prog.iter().chain(aonly.iter()).chain(vonly.iter()) {
         let itag = f["format_id"].as_str().unwrap_or("");
         if !seen.insert(itag.to_string()) {
             continue;
@@ -1415,7 +1462,7 @@ async fn grab_youtube(page_url: &str) -> Result<GrabResult> {
             } else {
                 qlabel.to_string()
             };
-            format!("{q} {} · video+audio", container.to_uppercase())
+            format!("{q} {} · video+audio (bersuara)", container.to_uppercase())
         } else if kind == "video" {
             let q = if qlabel.is_empty() {
                 if hlabel.is_empty() { "video".to_string() } else { hlabel }
@@ -1456,7 +1503,12 @@ async fn grab_youtube(page_url: &str) -> Result<GrabResult> {
     }
     if !vonly.is_empty() {
         notes.push(
-            "Format \"video saja\" tidak memiliki trek suara (batasan format adaptif YouTube).".into(),
+            "Format \"video saja\" tidak memiliki trek suara (batasan format adaptif YouTube) — pilih opsi berlabel \"video+audio\" agar hasilnya bersuara.".into(),
+        );
+    }
+    if prog.is_empty() && !vonly.is_empty() {
+        notes.push(
+            "YouTube tidak menyediakan satu pun format gabungan video+audio untuk video ini — resolusi tinggi hanya tersedia sebagai \"video saja\" (tanpa suara); opsi audio tetap bersuara.".into(),
         );
     }
     Ok(GrabResult {
@@ -1472,6 +1524,69 @@ async fn grab_youtube(page_url: &str) -> Result<GrabResult> {
 /* Titik masuk                                                         */
 /* ------------------------------------------------------------------ */
 
+/// Susun `GrabResult` unduhan langsung untuk URL berkas — SEMUA ekstensi
+/// didukung (video/audio/arsip/program/dokumen: zip, rar, exe, apk, pdf, …).
+/// Dipakai jalur URL ber-ekstensi di `grab_media` dan fallback respons
+/// non-HTML di `grab_html`. Klasifikasi: audio → "audio", media video →
+/// "video", sisanya → "file".
+async fn direct_file_grab(cli: &reqwest::Client, url: &str) -> Result<GrabResult> {
+    let ext = ext_from_url(url);
+    let probe = head_probe(cli, url).await;
+    let probe_mime = probe
+        .as_ref()
+        .and_then(|(_, m)| m.clone())
+        .unwrap_or_default();
+    let audio_exts = ["mp3", "m4a", "ogg", "opus", "flac", "wav", "aac", "wma"];
+    let kind: &'static str = if probe_mime.starts_with("audio/")
+        || audio_exts.contains(&ext.as_str())
+    {
+        "audio"
+    } else if is_media_ext(&ext) || probe_mime.starts_with("video/") {
+        "video"
+    } else {
+        "file"
+    };
+    let name = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| {
+            u.path()
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+        })
+        .unwrap_or_else(|| "unduhan".to_string());
+    let size = probe.as_ref().and_then(|(s, _)| *s);
+    let size_lbl = size
+        .map(|s| format!(" · {}", format_size(s)))
+        .unwrap_or_else(|| " · siap unduh".to_string());
+    let kind_lbl = match kind {
+        "audio" => "audio",
+        "video" => "video",
+        _ => "berkas",
+    };
+    let ext_lbl = if ext.is_empty() {
+        "BERKAS".to_string()
+    } else {
+        ext.to_uppercase()
+    };
+    Ok(GrabResult {
+        source: "direct",
+        title: None,
+        page_url: url.to_string(),
+        items: vec![GrabOption {
+            url: url.to_string(),
+            filename: safe_decode(&name),
+            label: format!("{ext_lbl} · {kind_lbl}{size_lbl}"),
+            ext,
+            mime: probe.and_then(|(_, m)| m).filter(|m: &String| !m.is_empty()),
+            size_bytes: size,
+            kind,
+        }],
+        notes: Vec::new(),
+    })
+}
+
 pub async fn grab_media(raw_url: &str, allow_private: bool) -> Result<GrabResult> {
     let url = raw_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -1480,52 +1595,10 @@ pub async fn grab_media(raw_url: &str, allow_private: bool) -> Result<GrabResult
     ssrf::assert_public_url(url, allow_private).await?;
     let cli = client()?;
 
-    // 1) URL file media langsung — tanpa perlu memproses halaman.
-    let direct_ext = ext_from_url(url);
-    if !direct_ext.is_empty() {
-        let probe = head_probe(&cli, url).await;
-        let probe_mime = probe.as_ref().and_then(|(_, m)| m.clone()).unwrap_or_default();
-        let audio_exts = ["mp3", "m4a", "ogg", "opus", "flac", "wav", "aac", "wma"];
-        let kind: &'static str = if probe_mime.starts_with("audio/")
-            || audio_exts.contains(&direct_ext.as_str())
-        {
-            "audio"
-        } else {
-            "video"
-        };
-        let name = reqwest::Url::parse(url)
-            .ok()
-            .and_then(|u| {
-                u.path()
-                    .rsplit('/')
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_string())
-            })
-            .unwrap_or_else(|| format!("media.{direct_ext}"));
-        let size = probe.as_ref().and_then(|(s, _)| *s);
-        let size_lbl = size
-            .map(|s| format!(" · {}", format_size(s)))
-            .unwrap_or_else(|| " · siap unduh".to_string());
-        return Ok(GrabResult {
-            source: "direct",
-            title: None,
-            page_url: url.to_string(),
-            items: vec![GrabOption {
-                url: url.to_string(),
-                filename: safe_decode(&name),
-                label: format!(
-                    "{} · {}{size_lbl}",
-                    direct_ext.to_uppercase(),
-                    if kind == "audio" { "audio" } else { "video" }
-                ),
-                ext: direct_ext,
-                mime: probe.and_then(|(_, m)| m).filter(|m: &String| !m.is_empty()),
-                size_bytes: size,
-                kind,
-            }],
-            notes: Vec::new(),
-        });
+    // 1) URL berkas langsung — SEMUA ekstensi (video/audio/arsip/program/
+    //    dokumen); tanpa perlu memproses halaman.
+    if !ext_from_url(url).is_empty() {
+        return direct_file_grab(&cli, url).await;
     }
 
     // 2) YouTube memakai yt-dlp eksternal.
@@ -1570,6 +1643,14 @@ mod tests {
         assert_eq!(ext_from_url("https://a.b/clip.mp4?x=1"), "mp4");
         assert_eq!(ext_from_url("https://a.b/page.html"), "");
         assert_eq!(ext_from_url("https://a.b/song.MP3"), "mp3");
+        // Semua ekstensi berkas diterima; ekstensi halaman web tetap kosong.
+        assert_eq!(ext_from_url("https://a.b/arsip.zip"), "zip");
+        assert_eq!(ext_from_url("https://a.b/arsip.rar?dl=1"), "rar");
+        assert_eq!(ext_from_url("https://a.b/setup.EXE"), "exe");
+        assert_eq!(ext_from_url("https://a.b/app.AppImage"), "appimage");
+        assert_eq!(ext_from_url("https://a.b/paket.apk"), "apk");
+        assert_eq!(ext_from_url("https://a.b/index.php"), "");
+        assert_eq!(ext_from_url("https://a.b/tanpa-ekstensi"), "");
         assert_eq!(ext_from_mime("video/x-matroska"), "mkv");
         // audio/mp4 → "mp4" (paritas dengan v1; pemetaan .m4a ada di ensureExtension)
         assert_eq!(ext_from_mime("audio/mp4"), "mp4");
@@ -1616,11 +1697,13 @@ mod tests {
         <title>Kucing Lucu</title></head>
         <body><video src="/media/lainnya.webm"></video>
         <script>var s="https://cdn.contoh.com/v/arsip.m4a?token=1";</script>
-        <a href="https://x.com/hls.m3u8">hls</a></body></html>"#;
+        <a href="https://x.com/hls.m3u8">hls</a>
+        <a href="https://files.contoh.com/data/backup.rar">unduh arsip</a></body></html>"#;
         let (urls, title, manifest) = scan_html_media(html, "https://halaman.contoh/post/1");
         assert_eq!(urls[0], "https://halaman.contoh/embed/klip.mp4");
         assert!(urls.contains(&"https://halaman.contoh/media/lainnya.webm".to_string()));
         assert!(urls.contains(&"https://cdn.contoh.com/v/arsip.m4a?token=1".to_string()));
+        assert!(urls.contains(&"https://files.contoh.com/data/backup.rar".to_string()));
         assert!(title.as_deref() == Some("Kucing Lucu & Cepat") || title.as_deref() == Some("Kucing Lucu"));
         assert!(manifest);
         // dedupe
