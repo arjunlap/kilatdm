@@ -10,7 +10,7 @@ Ada dua jalur paralel:
 
 | Jalur | Lokasi | Stack | Status |
 |---|---|---|---|
-| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.4` **stable** siap tag (perbaikan panic startup shell; macOS Intel `…_x64.dmg` + paket kepercayaan gratis: `SHA256SUMS.txt` + attestasi Sigstore tiap release). Semua pekerjaan baru di sini |
+| **v2 (aktif)** | `kilatdm-rs/` | Engine Rust murni (axum, tokio, reqwest) + dashboard vanilla JS tersemat di binary + shell desktop Tauri | `2.0.5` **stable** siap tag (ACL dialog simpan desktop, dukungan semua jenis berkas di grabber, opsi YouTube bersuara ditonjolkan; macOS Intel `…_x64.dmg` + paket kepercayaan gratis: `SHA256SUMS.txt` + attestasi Sigstore tiap release). Semua pekerjaan baru di sini |
 | v1 (legacy) | root (`app/`, `components/`, `lib/`) + `desktop/` (Electron) | Next.js 16 + React 19 + Electron 33 | Beku di `1.1.0`; hanya referensi/paritas — jangan tambah fitur |
 
 Engine v2 melayani UI dan HTTP API di `http://127.0.0.1:3010`; shell Tauri menunggu port itu
@@ -99,8 +99,16 @@ Ambil tugas dari atas ke bawah di issue terbuka; tiap issue ditulis self-contain
   di thread main sejak scaffold pertama — `Engine::new` dipanggil di luar runtime Tokio oleh
   `main()` (laporan pertama: Mac Intel 2.0.3, `engine.rs:209`; semua installer desktop 2.x
   terdampak). Kini dibungkus `tauri::async_runtime::block_on` (commit `f9eb2f06`); versi
-  diserempakkan 2.0.4 di 7 titik + CHANGELOG — ✅ kode di `main`; **tinggal tag `v2.0.4`
-  oleh pemilik**
+  diserempakkan 2.0.4 di 7 titik + CHANGELOG — ✅ dirilis (tag `v2.0.4` oleh pemilik)
+- **2.0.5** — tiga laporan pemilik: (1) dialog simpan native gagal `Command save_file_as
+  not allowed by ACL` — perintah shell di-generate `AppManifest::commands` (build.rs) dan
+  `allow-save-file-as`/`allow-open-external` disebut di capability `main`; (2) grabber
+  menolak zip/rar — `ext_from_url` kini menerima SEMUA ekstensi (kecuali halaman web),
+  respons non-HTML ditawarkan sebagai unduhan langsung (bukan "Berkas terlalu besar…"),
+  pemindaian HTML mengenali tautan arsip/program/dokumen; (3) opsi YouTube tanpa suara —
+  urutan video+audio → audio → video saja + label "(bersuara)" + catatan format gabungan
+  kosong. Penggabungan video+audio via bundel ffmpeg menyusul — ✅ kode di `main`;
+  **tinggal tag `v2.0.5` oleh pemilik**
 
 ## Batasan
 
